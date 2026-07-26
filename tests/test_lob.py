@@ -121,3 +121,52 @@ def test_deep_walk_flagged_when_order_exceeds_tracked_depth():
     fills = book.market_order("buy", huge_order)
     assert book.deep_walk_count > 0
     assert sum(f.volume for f in fills) < huge_order
+
+
+ICEBERG_CONFIG = LOBConfig(n_levels=5, tick_size=0.01, base_level_volume=100.0,
+                            level_decay=0.8, iceberg_probability=1.0,
+                            iceberg_visible_fraction_range=(0.2, 0.2))
+NO_ICEBERG_CONFIG = LOBConfig(n_levels=5, tick_size=0.01, base_level_volume=100.0,
+                               level_decay=0.8, iceberg_probability=0.0)
+
+
+def test_iceberg_order_splits_visible_and_hidden():
+    book = LimitOrderBook(ICEBERG_CONFIG, mid0=10.0, rng=np.random.default_rng(1))
+    book.add_limit_order("bid", 1, 100.0)
+    visible = book.queue_volume("bid", 1) - ICEBERG_CONFIG.steady_state_depth(1)
+    hidden = book.hidden_volume("bid", 1)
+    assert visible == pytest.approx(20.0)  # 100 * 0.2
+    assert hidden == pytest.approx(80.0)
+    assert visible + hidden == pytest.approx(100.0)
+
+
+def test_no_iceberg_when_probability_zero():
+    book = LimitOrderBook(NO_ICEBERG_CONFIG, mid0=10.0, rng=np.random.default_rng(1))
+    book.add_limit_order("bid", 1, 100.0)
+    assert book.hidden_volume("bid", 1) == 0.0
+
+
+def test_hidden_reserve_revealed_when_visible_exhausted_touch_does_not_move():
+    book = LimitOrderBook(ICEBERG_CONFIG, mid0=10.0, rng=np.random.default_rng(2))
+    ask_before = book.best_ask()
+    book.add_limit_order("ask", 0, 100.0)  # soma ao seed inicial: visible+=20, hidden+=80
+    visible_before = book.queue_volume("ask", 0)
+    hidden_before = book.hidden_volume("ask", 0)
+    assert hidden_before == pytest.approx(80.0)
+
+    fills = book.market_order("buy", visible_before + 30.0)  # consome todo o visivel + parte do oculto
+    assert book.best_ask() == pytest.approx(ask_before)  # touch nao andou -- oculto cobriu o resto
+    assert sum(f.volume for f in fills) == pytest.approx(visible_before + 30.0)
+    # a reserva oculta e revelada de UMA VEZ ao esgotar o visivel (nao aos
+    # poucos): o que sobrou dela agora esta VISIVEL, nao mais oculto.
+    assert book.hidden_volume("ask", 0) == pytest.approx(0.0)
+    assert book.queue_volume("ask", 0) == pytest.approx(hidden_before - 30.0)
+
+
+def test_market_order_conserves_volume_with_iceberg_present():
+    book = LimitOrderBook(ICEBERG_CONFIG, mid0=10.0, rng=np.random.default_rng(3))
+    book.add_limit_order("ask", 0, 200.0)
+    total_available = book.queue_volume("ask", 0) + book.hidden_volume("ask", 0)
+    take = total_available / 2
+    fills = book.market_order("buy", take)
+    assert sum(f.volume for f in fills) == pytest.approx(take)

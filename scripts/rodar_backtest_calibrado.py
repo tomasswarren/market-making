@@ -20,8 +20,11 @@ from _common import (
 )
 
 from mm_acoes.backtest.calibration_comparison import compare_naive_vs_calibrated
+from mm_acoes.backtest.statistics import summarize
 from mm_acoes.data.persistence import load_simulation
 from mm_acoes.strategy.calibration import calibrate_as_params
+
+ANNUALIZATION_FACTOR = 252.0
 
 
 def _fig_pnl_comparison(comparison):
@@ -43,6 +46,27 @@ def _fig_pnl_comparison(comparison):
 
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / "fase5_pnl_naive_vs_calibrado.png", dpi=130)
+    plt.close(fig)
+
+
+def _fig_drawdown(comparison):
+    def drawdown_curve(pnl):
+        cumulative = np.cumsum(pnl)
+        running_max = np.maximum.accumulate(cumulative)
+        return running_max - cumulative
+
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.fill_between(comparison.days_tested, drawdown_curve(comparison.naive_pnls),
+                     color="steelblue", alpha=0.4, label="naive")
+    ax.fill_between(comparison.days_tested, drawdown_curve(comparison.calibrated_pnls),
+                     color="crimson", alpha=0.4, label="calibrado")
+    ax.set_xlabel("dia")
+    ax.set_ylabel("drawdown (R$, distancia do pico anterior)")
+    ax.set_title("Drawdown acumulado: naive vs. calibrado")
+    ax.invert_yaxis()
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "fase5_drawdown.png", dpi=130)
     plt.close(fig)
 
 
@@ -73,7 +97,15 @@ def main():
     n_calibrated_wins = int(np.sum(comparison.calibrated_pnls > comparison.naive_pnls))
     print(f"dias em que o calibrado supera o naive: {n_calibrated_wins}/{len(comparison.days_tested)}")
 
+    naive_summary = summarize(comparison.naive_pnls, annualization_factor=ANNUALIZATION_FACTOR)
+    calibrated_summary = summarize(comparison.calibrated_pnls, annualization_factor=ANNUALIZATION_FACTOR)
+    print(f"naive:     sharpe={naive_summary.sharpe:.2f}  sortino={naive_summary.sortino:.2f}  "
+          f"max_drawdown={naive_summary.max_drawdown:.2f}  calmar={naive_summary.calmar:.2f}")
+    print(f"calibrado: sharpe={calibrated_summary.sharpe:.2f}  sortino={calibrated_summary.sortino:.2f}  "
+          f"max_drawdown={calibrated_summary.max_drawdown:.2f}  calmar={calibrated_summary.calmar:.2f}")
+
     _fig_pnl_comparison(comparison)
+    _fig_drawdown(comparison)
     print(f"figuras salvas em {FIGURES_DIR}")
 
 

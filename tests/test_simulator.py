@@ -163,8 +163,10 @@ def test_multi_level_fills_share_order_id_and_have_distinct_levels():
     assert len(multi_fill_orders) > 0
     for fills in multi_fill_orders:
         levels = [f.level_reached for f in fills]
+        # nao-decrescente, mas NAO necessariamente distinto: liquidez
+        # oculta (iceberg) revelada no mesmo nivel gera dois fills com o
+        # mesmo level_reached antes do touch andar de verdade.
         assert levels == sorted(levels)
-        assert len(set(levels)) == len(levels)
         assert len({f.aggressor_side for f in fills}) == 1
 
 

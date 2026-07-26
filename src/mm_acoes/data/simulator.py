@@ -115,6 +115,7 @@ class MarketParams:
     jump_vol: float = 0.01
     base_order_size: float = 100.0
     size_precision_kappa: float = 0.6
+    quote_dissemination_lag_mean: float = 0.5   # latencia media (s) ate uma quote ficar publicamente visivel
     intraday_vol_curve: Callable[[float], float] = default_intraday_u_shape
     lob: LOBConfig = field(default_factory=LOBConfig)
     hawkes: HawkesParams = field(default_factory=default_hawkes_params)
@@ -143,7 +144,8 @@ class SimulatedTrade:
 
 @dataclass(frozen=True)
 class Quote:
-    timestamp: float
+    timestamp: float           # instante em que o book realmente mudou (verdade)
+    publish_timestamp: float   # instante em que a quote fica PUBLICAMENTE visivel (timestamp + latencia)
     day: int
     bid: float
     ask: float
@@ -226,7 +228,9 @@ def simulate_market(params: MarketParams, seed: Optional[int] = None) -> Simulat
             bid, ask = lob.best_bid(), lob.best_ask()
             is_heartbeat = t >= next_heartbeat
             if force or bid != last_bid or ask != last_ask or regime_now != last_regime_recorded or is_heartbeat:
-                quotes.append(Quote(timestamp=day * params.seconds_per_day + t, day=day,
+                abs_ts = day * params.seconds_per_day + t
+                lag = rng.exponential(params.quote_dissemination_lag_mean)
+                quotes.append(Quote(timestamp=abs_ts, publish_timestamp=abs_ts + lag, day=day,
                                      bid=bid, ask=ask, mid=lob.mid(), regime=regime_now))
                 last_bid, last_ask, last_regime_recorded = bid, ask, regime_now
             if is_heartbeat:

@@ -1,32 +1,62 @@
-# Fase 4 — Decomposição do spread {#sec-fase4}
+# De onde vem o spread {#sec-fase4}
 
-**Pergunta**: do spread que um dealer cobra, quanto ele efetivamente
-embolsa e quanto perde para seleção adversa? Passo 3 do projeto. Código em
-[`spread_decomposition.py`](../src/mm_acoes/pricing/spread_decomposition.py).
+O motor de cotação do Prefácio ainda precisa de $A$ e $k$ — a intensidade e
+a sensibilidade de chegada de ordens, que o Capítulo 5 estima. Antes
+disso, uma pergunta mais fundamental sobre o que o dealer está realmente
+capturando: do spread que ele cobra, quanto ele efetivamente embolsa e
+quanto perde para seleção adversa? Código em
+[`pricing/spread_decomposition.py`](../src/mm_acoes/pricing/spread_decomposition.py).
 
-## Metodologia
+## Duas teorias, uma decomposição
 
-Convenção padrão de microestrutura empírica (Hasbrouck), já derivada na
-@sec-fase0:
+Ho & Stoll (1981) modelam o dealer como alguém que cobra um spread para
+compensar três custos distintos:
+
+$$
+\text{spread} = \underbrace{c_{\text{proc}}}_{\text{processamento}} + \underbrace{c_{\text{inv}}}_{\text{inventário}} + \underbrace{c_{\text{sel}}}_{\text{seleção adversa}}
+$$
+
+Custo de processamento é essencialmente marginal para um dealer eletrônico
+moderno. Custo de inventário existe porque o dealer que acumula posição
+carrega risco de preço até conseguir zerá-la — e esse prêmio depende do
+inventário atual, não só do ativo (o mecanismo que o motor de cotação do
+Capítulo 3 já usa via a reservation price). Seleção adversa é o terceiro
+componente, e Glosten & Milgrom (1985) explicam de onde ela vem: numa
+sequência de trades onde cada contraparte é, com alguma probabilidade,
+informada sobre o valor verdadeiro do ativo, o market maker não sabe quem
+é quem — mas observa a *direção* de cada trade e atualiza sua crença
+bayesiana. Como um comprador informado só compra quando o valor verdadeiro
+é alto, observar uma compra já é, em média, uma notícia positiva — o
+mercado ajusta bid e ask para cima depois de uma compra, para baixo depois
+de uma venda, mesmo sem nenhum custo de inventário envolvido.
+
+Essa lógica sugere uma decomposição **empírica** direta do movimento de
+preço pós-trade: comparar o preço do trade contra o mid antes (o spread
+que o comprador pagou) e contra o mid um horizonte $h$ depois (quanto
+desse spread sobrou depois que o mercado absorveu a informação do trade):
 
 $$
 \underbrace{2D(P_{\text{trade}} - M_t)}_{\text{effective spread}} = \underbrace{2D(P_{\text{trade}} - M_{t+h})}_{\text{realized spread}} + \underbrace{2D(M_{t+h}-M_t)}_{\text{price impact}}
 $$
 
-com $D=+1$ para compra, $-1$ para venda, e horizonte $h=2$s — bem mais
-curto que os 30s de uma versão anterior deste capítulo: o motor LOB+Hawkes
-tem cadência de eventos muito mais rápida que o design Poisson antigo, e
-em 30s dezenas de outros eventos já diluíram/reverteram o efeito
-específico de um trade (ver ressalva no código de
-`strategy/calibration.py` e nos testes de `spread_decomposition`). Uma
-sutileza
-de implementação importa aqui: $M_t$ (o mid "agora") é lido de
-`trade.mid_before`, gravado pelo próprio simulador no instante do trade —
-**não** de uma nova busca no histórico de quotes por timestamp. A razão: um
-trade informado causa uma nova quote gravada no *mesmo* instante (o mid já
-deslocado por ele); buscar `quotes` por esse timestamp pegaria o mid
-**depois** do próprio trade, contaminando o cálculo com o impacto que o
-trade mesmo causou.
+com $D=+1$ para compra, $-1$ para venda (convenção de Hasbrouck). O
+primeiro termo à direita é o que o dealer efetivamente guarda — aproxima
+processamento mais inventário; o segundo é a fração do spread que se
+dissolve em movimento de preço permanente — a marca da seleção adversa.
+Usamos $h=2$s: o motor LOB+Hawkes tem cadência de eventos rápida o
+suficiente (~1 evento/s) para que um horizonte mais longo, como os 30s às
+vezes usados na literatura para dado de bolsa mais lento, já contenha
+dezenas de outros eventos que diluem o efeito específico de um trade —
+$h$ precisa ser proporcional à velocidade do mercado sendo medido, não um
+valor universal.
+
+Uma sutileza de implementação que afeta o resultado: $M_t$ (o mid "agora")
+vem de `trade.mid_before`, gravado pelo próprio simulador no instante do
+trade — não de uma nova busca no histórico de quotes por timestamp. A
+razão: um trade informado causa uma nova quote gravada no *mesmo*
+instante (o mid já deslocado por ele); buscar `quotes` por esse timestamp
+pegaria o mid **depois** do próprio trade, contaminando o cálculo com o
+impacto que o trade mesmo causou.
 
 ```{python}
 from pathlib import Path
@@ -51,71 +81,69 @@ for tt, dec in by_trader_type.items():
           f"impact={dec.mean_price_impact:.5f}  n={dec.n_trades}")
 ```
 
-## Por regime
+## Por regime: o spread mais largo compensa a seleção adversa — e sobra
 
 ![Decomposição do spread efetivo em realized spread (o dealer guarda) e price impact (seleção adversa), por regime.](figures/fase4_decomposicao_regime.png)
 
-#### Achado: no regime tóxico, o spread mais largo compensa a seleção adversa — e sobra
+No regime normal, effective ($0{,}0749$) e realized ($0{,}0696$) ficam
+próximos, com price impact pequeno ($0{,}0052$) — o dealer fica com a
+maior parte do que cobra. No regime tóxico, o spread efetivo é **~4,5x**
+mais largo ($0{,}3396$ vs. $0{,}0749$) e o price impact também sobe
+($0{,}0073$ vs. $0{,}0052$, ~1,4x) — a direção que Glosten-Milgrom prevê:
+mais seleção adversa em fluxo tóxico. Mas o alargamento do spread supera
+com folga esse aumento de impacto: o realized spread cresce de $0{,}0696$
+para $0{,}3323$ — cerca de 4,8x. O dealer que cota passivamente (a média
+de todo o mercado, não uma estratégia) sai **à frente**, não atrás, no
+regime tóxico neste ambiente.
 
-No regime `normal`, o resultado é o esperado: effective $\approx$ realized
-($0{,}0937$ vs. $0{,}0873$), com price impact pequeno relativo ao spread
-($0{,}0063$) — o dealer fica com a maior parte do spread que cobra. No
-regime `toxic`, o spread efetivo é **~3,8x mais largo** ($0{,}358$ vs.
-$0{,}0937$) e o price impact também sobe ($0{,}0092$ vs. $0{,}0063$, ~1,45x)
-— exatamente a direção que Glosten-Milgrom prevê: mais seleção adversa em
-fluxo tóxico. Mas o alargamento do spread supera com folga esse aumento de
-impacto: o realized spread (o que o dealer efetivamente guarda) também
-cresce, de $0{,}0873$ para $0{,}349$ — cerca de 4x. Ou seja, **neste
-ambiente**, o dealer que cota passivamente sai *à frente* em regime
-tóxico, não atrás — o oposto do que um relato mais dramático (spread não
-compensa seleção adversa) sugeriria.
-
-Essa é uma leitura importante sobre os limites deste experimento: o
-spread do regime tóxico aqui é uma consequência do mecanismo de reversão
-de spread da Fase 1 (que aperta ou alarga com base no estado do book, não
-com um alvo por regime), não uma escolha estratégica de um dealer
-reagindo à toxicidade — o "dealer" desta fase é uma abstração estatística
-(a média sobre todos os trades), não um agente que decide quanto cotar. A
-Fase 5 introduz um dealer de verdade (o motor AS/GLFT) e testa se esse
-resultado favorável sobrevive quando alguém precisa *decidir* a cotação
-em tempo real, sem saber de antemão que o spread vai compensar.
+Vale nomear o limite dessa leitura: o spread do regime tóxico aqui é
+consequência da força de reversão do Capítulo 1 (que aperta ou alarga
+respondendo ao estado do book, não a um alvo por regime) — não uma
+escolha estratégica de um dealer reagindo à toxicidade. "O dealer" nesta
+decomposição é uma média estatística sobre todos os participantes, não um
+agente que decide quanto cotar. O Capítulo 5 introduz um dealer de
+verdade — o motor Avellaneda-Stoikov, que precisa *decidir* a cotação em
+tempo real, sem saber de antemão que o spread vai compensar — e testa se
+esse resultado favorável sobrevive a essa decisão.
 
 ## Por tipo de trader
 
 ![Decomposição do spread efetivo por tipo de trader.](figures/fase4_decomposicao_trader_type.png)
 
-Aqui a direção do mecanismo de Glosten-Milgrom aparece, mas modesta: trades
-**informados** carregam price impact um pouco maior ($0{,}0066$) que trades
-de **ruído** ($0{,}0064$), e o dealer guarda uma fração ligeiramente maior
-do spread em trades de ruído (realized $0{,}0974$) do que em trades
-informados (realized $0{,}0980$ — na verdade praticamente empatados). A
-diferença é pequena (poucos %), bem mais discreta que a diferença por
-regime. Isso é consistente com a Fase 1: o canal causal robusto é
-precisão→tamanho→impacto (validado com centenas de ordens agregadas em
-`impact_vs_size`), não uma diferença de impacto médio por trade individual
-entre os buckets — que, isoladamente, é um sinal fraco frente ao ruído
-trade-a-trade.
+A direção do mecanismo de Glosten-Milgrom aparece aqui também, mas
+discreta: trades informados carregam price impact um pouco maior
+($0{,}0057$) que trades de ruído ($0{,}0051$), e o dealer guarda uma
+fração ligeiramente menor do spread em trades informados (realized
+$0{,}0763$) do que em trades de ruído ($0{,}0760$ — praticamente
+empatados). A diferença é de poucos pontos percentuais, bem mais discreta
+que a diferença por regime. Isso é consistente com o Capítulo 1: o canal
+causal robusto é precisão de sinal → tamanho de ordem → impacto agregado
+sobre centenas de ordens — não uma diferença de impacto médio *por trade
+individual* que precisaria dominar o ruído trade-a-trade, que é
+substancial.
 
-## A ressalva de Ho-Stoll não resolvida aqui
+## O que esta decomposição não isola — e por que isso importa para $\gamma$
 
-A decomposição de Ho-Stoll tem **três** componentes (processamento,
-inventário, seleção adversa), mas essa metodologia só separa **duas**
-empiricamente a partir de dado de fluxo (realized spread e price impact).
-Isolar o custo de inventário especificamente exigiria observar o caminho
-do inventário do *próprio dealer* — que só existe a partir da Fase 5
-(backtest), quando um dealer de verdade (o motor AS/GLFT) começa a cotar e
-acumular posição. Até lá, "realized spread" mistura processamento e
-inventário sem distingui-los.
+A decomposição de Ho-Stoll tem três componentes, mas essa metodologia só
+separa dois empiricamente a partir de dado de fluxo (realized spread e
+price impact). Isolar o custo de inventário especificamente exigiria
+observar o caminho do inventário do *próprio dealer* — que só existe a
+partir do Capítulo 5, quando o motor Avellaneda-Stoikov começa a cotar e
+acumular posição de verdade. Essa é, também, a razão pela qual $\gamma$
+(a aversão a risco do dealer) não pode ser estimado a partir dos dados de
+mercado deste capítulo, nem dos anteriores: $\gamma$ é uma preferência do
+dealer sobre seu próprio risco de inventário, não uma propriedade
+observável do fluxo de ordens de terceiros. O Capítulo 5 trata $\gamma$
+como assumido, não calibrado — e essa é a razão.
 
-## Conclusão da Fase 4
+## Conclusão
 
-A decomposição recupera a direção que a teoria de Glosten-Milgrom prevê —
-mais seleção adversa em fluxo tóxico e em fluxo informado — mas a
-magnitude difere claramente entre os dois cortes: por regime, o efeito é
-grande (spread ~3,8x mais largo, impacto ~1,45x maior); por tipo de
-trader, é pequeno (poucos % de diferença). E o resultado agregado (dealer
-passivo sai à frente mesmo no regime tóxico, porque o spread mais largo
-compensa) é mais favorável do que a intuição "seleção adversa sempre
-machuca o dealer" sugere — uma média estatística, não a experiência de um
-dealer que precisa decidir a cotação em tempo real. A Fase 5 introduz esse
-dealer de verdade (Avellaneda-Stoikov) e testa se o resultado sobrevive.
+A decomposição recupera a direção que Glosten-Milgrom prevê — mais
+seleção adversa em fluxo tóxico e em fluxo informado — mas em magnitudes
+bem diferentes entre os dois cortes: grande por regime (~4,5x no spread,
+~1,4x no impacto), pequena por tipo de trader. O resultado agregado —
+dealer passivo saindo à frente mesmo no regime tóxico, porque o spread
+mais largo compensa — é mais favorável do que a intuição "seleção adversa
+sempre machuca o dealer" sugeriria. O Capítulo 5 estima os últimos
+insumos do motor de cotação ($A$, $k$) e testa se um dealer de verdade
+consegue capturar esse resultado favorável.

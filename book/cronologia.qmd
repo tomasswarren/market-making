@@ -1,0 +1,194 @@
+# Cronologia {#sec-cronologia .unnumbered}
+
+Este capítulo é separado do argumento principal do livro de propósito: os
+Capítulos 1 a 6 apresentam o simulador e os resultados como eles são hoje,
+sem pedir ao leitor para acompanhar o processo de chegar lá. Mas esse
+processo — o que foi tentado, o que quebrou, como foi corrigido — é, por
+si só, uma lição de microestrutura computacional que vale contar. Este é
+o diário de bordo.
+
+## Versão 1: um simulador circular
+
+A primeira versão do simulador usava chegada de ordens Poisson (taxa
+constante, eventos independentes) e um único parâmetro `signal_precision`
+por regime que fazia dois trabalhos ao mesmo tempo: decidia a direção de
+cada trade informado (compra quando `sign(F_t - M_t) > 0`, com
+probabilidade `signal_precision` de acertar) **e** determinava
+diretamente o tamanho do impacto permanente de preço, por uma fórmula
+escrita à mão que multiplicava a intensidade de chegada informada pela
+informatividade do sinal.
+
+O problema: essa fórmula de impacto era, essencialmente, a própria
+equação de Kyle/Glosten-Milgrom copiada para dentro do gerador de dados.
+Quando a análise "descobria" depois que $\lambda$ de Kyle era positivo e
+maior no regime tóxico, isso não era uma descoberta — era a fórmula sendo
+lida de volta. A revisão que identificou esse problema também notou que a
+razão medida entre $\lambda_{tóxico}$ e $\lambda_{normal}$ nessa versão
+chegava a **~43x**, um efeito grande demais para ser coincidência: era o
+tamanho do efeito que a fórmula garantia por construção, não uma medição.
+
+## Reconstruindo: livro de ofertas + processos de Hawkes
+
+A correção não podia ser um ajuste na fórmula — precisava separar os
+canais causais que a v1 misturava. Uma revisão da literatura de simulação
+de microestrutura (zero-intelligence/Poisson, *queue-reactive* de Huang &
+Rosenbaum 2015, processos de Hawkes multivariados de Bacry, Mastromatteo &
+Muzy 2015, modelos multiagente completos) apontou o híbrido
+*queue-reactive* + Hawkes como o ponto de equilíbrio certo: um livro de
+ofertas real com 10 níveis de profundidade, fluxo de ordens gerado por um
+processo de Hawkes de 6 dimensões, e uma separação explícita de três
+canais — timing (só Hawkes, nunca condicionado a informação), viés
+agregado de informação (um tilt fraco nas taxas de chegada, nunca no
+preço), e impacto de preço (100% emergente da mecânica de matching). Essa
+é a arquitetura descrita no Capítulo 1.
+
+## Bugs que só apareceram em escala de produção
+
+Testes unitários em simulações curtas (algumas centenas a poucos milhares
+de segundos) passaram sem problema. Três coisas só quebraram quando a
+simulação rodou na escala canônica do livro (30 dias de sessão completa,
+23.400 segundos cada).
+
+### O spread sem freio
+
+A primeira versão do motor LOB+Hawkes não tinha nenhuma força puxando o
+spread de volta a um nível razoável. Uma ordem a limite ou juntava volume
+a um nível existente, ou apertava o spread com uma probabilidade **fixa**
+(15%). Como esgotar um nível (ordem a mercado, cancelamento total) só
+*afasta* o touch, e apertar só acontecia com probabilidade constante
+independente de quão largo o spread já estava, o spread fazia um passeio
+aleatório sem limite inferior de correção. Numa sessão completa de 6h30, o
+spread médio medido foi de **3.383 bps** — mais de 30% do preço, um
+resultado absurdo que só apareceu ao rodar a escala completa, nunca nos
+testes curtos.
+
+A correção, descrita no Capítulo 1, foi tornar a probabilidade de apertar
+o spread **crescente com o spread atual** — uma força de reversão
+realista (spreads anormalmente largos atraem liquidez agressiva de
+verdade) que também resolve o problema de estabilidade. Depois da
+correção, o spread médio da mesma configuração caiu para a faixa de
+25-45 bps, oscilando em torno de um equilíbrio dinâmico em vez de
+explodir.
+
+### Amostra de regime tóxico pequena demais
+
+Com a calibração inicial de frequência de regime tóxico (evento agendado
+tipo Copom ~1x por mês, janela de 5% do dia), o regime tóxico ocupava
+menos de 1% do fluxo de trades. Isso deixava a Fase 3 (comparação de
+$\lambda$ por regime) com apenas 55-80 janelas de 60 segundos em regime
+tóxico — amostra pequena o suficiente para que a razão
+$\lambda_{tóxico}/\lambda_{normal}$ trocasse de sinal entre seeds
+diferentes (testado em 4 seeds: razões de 0,78x, 1,54x, 0,79x, e outra
+vez próxima de 1x — inconsistente, com $t$-estatística do regime tóxico
+na faixa de 2,7 a 5,7, fraca demais para confiar). Aumentar a frequência e
+a duração da janela de evento (de ~1x/mês para ~1x a cada 10 dias, de 5%
+para 15% da sessão) elevou a amostra para ~350 janelas tóxicas, com
+$t$-estatística na faixa de 7 a 9 e razão consistentemente acima de 1x em
+todas as seeds testadas depois da mudança.
+
+### Excitação tóxica que piorava o sinal, não melhorava
+
+Uma tentativa inicial de calibração fazia o regime tóxico também
+aumentar a auto-excitação do processo de Hawkes (mais clustering de
+eventos) e os saltos do fundamental (mais nervosismo de preço) — a
+intuição sendo "regime tóxico = mercado mais agitado em todos os
+sentidos". O resultado medido foi o oposto do esperado: aumentar a
+auto-excitação **reduziu** a razão $\lambda_{tóxico}/\lambda_{normal}$ em
+vez de aumentá-la. A razão, uma vez investigada: auto-excitação é
+**direção-agnóstica** — uma rajada de compras a mercado pode começar por
+puro acaso e se autorreforçar, não necessariamente na direção
+informacionalmente correta. Amplificar isso só acrescenta ruído
+direcional. Um fundamental mais nervoso, por sua vez, faz o alvo que o
+mecanismo de viés informacional persegue se mover mais rápido do que esse
+mecanismo consegue acompanhar, reduzindo a taxa de alinhamento observada
+entre o lado do trade e o sinal de mispricing.
+
+A calibração final (usada em todo o livro) abandonou os dois canais que
+pioravam o resultado e manteve só o que funcionava: a distribuição de
+precisão de sinal do regime tóxico (Beta com média ~0,95, contra ~0,67 no
+normal) e um tilt mais sensível a pequenos desalinhamentos de preço — sem
+tocar auto-excitação ou saltos do fundamental. O resultado é um efeito
+menor em magnitude (~1,08-1,09x, não uma ordem de grandeza) mas
+consistente entre seeds e estatisticamente robusto.
+
+### Um teste bom demais para qualquer horizonte fixo
+
+O teste que comparava price impact médio entre trades do bucket
+"informado" e "ruído" — herdado do desenho original em torno de um
+horizonte fixo de 30 segundos — passou a falhar de forma inconsistente
+depois da reconstrução: a diferença entre os dois grupos, naquele
+horizonte, tinha magnitude da ordem do próprio ruído de amostragem. A
+investigação (comparando o mesmo cálculo em horizontes de 0,5 a 60
+segundos) mostrou que o sinal informado > ruído aparece de forma
+confiável em horizontes muito curtos (1-2 segundos) e se dissolve — às
+vezes até inverte — a partir de ~10 segundos, porque o motor LOB+Hawkes
+tem cadência de eventos rápida o suficiente (~1 evento/segundo) para que
+dezenas de outros eventos aconteçam dentro de uma janela de 30 segundos,
+diluindo o efeito específico de um trade. A correção não foi ajustar o
+teste para passar — foi trocar a comparação por uma mais robusta
+(tamanho médio de ordem informada vs. de ruído, uma consequência direta e
+determinística do desenho de `draw_order_size`) e mover a validação do
+mecanismo de impacto para uma checagem agregada sobre centenas de ordens
+(a concavidade impacto-vs-tamanho, ver Capítulo 1), que não sofre do
+mesmo problema de horizonte.
+
+## Adições de realismo
+
+Depois que o mecanismo central estava estável, duas lacunas de realismo
+identificadas numa revisão foram endereçadas: (1) **defasagem de
+disseminação de quote** — antes, uma quote ficava publicamente visível no
+mesmo instante em que o book realmente mudava, o que tornava a
+classificação de Lee-Ready (Capítulo 2) artificialmente fácil; agora cada
+quote carrega um `publish_timestamp` com uma latência sorteada (média de
+meio segundo), e o Lee-Ready usa esse campo, não o timestamp verdadeiro;
+(2) **liquidez oculta (iceberg)** — parte das ordens a limite agora
+mostram só uma fração do volume publicamente, com o resto revelado
+gradualmente conforme a fatia visível se esgota, um fato real de mercados
+eletrônicos que nenhuma versão anterior modelava.
+
+Nessa mesma passada, o backtest da Fase 5 ganhou métricas de risco
+(Sharpe, Sortino, max drawdown, Calmar) além do P&L bruto que reportava
+antes — sem elas, "o motor calibrado ganhou R\$26 mil" não distinguia uma
+estratégia genuinamente melhor de uma que só teve mais sorte.
+
+## O que fica de fora — e por quê
+
+Dois itens de realismo adicional foram identificados mas não
+implementados nesta versão, por aumentarem o escopo de engenharia de
+forma desproporcional ao que a versão atual do livro precisa:
+
+- **Leilão de abertura/fechamento**: a B3 (como a maioria das bolsas)
+  não opera como continuous double auction nos primeiros e últimos
+  minutos da sessão — usa um mecanismo de leilão com preço de equilíbrio
+  único. Implementar isso mudaria a curva U-shape intradiária de "assumida
+  por fórmula" para "comportamento emergente do mecanismo de leilão" — uma
+  melhoria genuína, mas que exige um motor de matching estruturalmente
+  diferente (batch clearing, não consumo contínuo de fila) só para os
+  primeiros/últimos minutos de cada dia.
+- **Agentes de mercado heterogêneos**: hoje, informatividade é um
+  contínuo (`signal_precision`) sem agentes individuais com estratégia
+  própria. Um passo natural seguinte seria modelar tipos explícitos de
+  participante — um market maker passivo competindo, um arbitrador
+  estatístico reagindo ao desvio do mid de um valor de referência — cada
+  um com sua própria função objetivo. Isso expande o escopo de "sinal
+  contínuo" para "múltiplos agentes com estado e estratégia próprios", uma
+  mudança de arquitetura maior que qualquer item já implementado.
+
+Ambos ficam como candidatos naturais para uma próxima passada deste
+projeto, ou para a próxima fase da série (mercados com risco
+multidimensional, onde a fidelidade do mecanismo de geração de dados
+importa ainda mais).
+
+## Changelog
+
+| Mudança | Motivação |
+|---|---|
+| Simulador Poisson + `signal_precision` binário (v1) | Primeira versão funcional, mecanismo simples |
+| Reconstrução: LOB de 10 níveis + Hawkes 6D | v1 identificada como circular (impacto = fórmula de Kyle copiada) |
+| Força de reversão de spread dependente do spread atual | Spread divergia sem limite em escala de produção (3.383 bps medido) |
+| Janela de evento tóxico mais frequente e mais longa | Amostra de regime tóxico pequena demais para $\lambda$ estável entre seeds |
+| Calibração de regime tóxico restrita ao canal de precisão de sinal | Auto-excitação e saltos do fundamental pioravam o sinal em vez de melhorá-lo |
+| Horizonte de decomposição de spread reduzido (30s → 2s) | Cadência de eventos do novo motor dilui efeitos em horizontes longos |
+| `publish_timestamp` (defasagem de disseminação de quote) | Lee-Ready artificialmente fácil sem latência de feed |
+| Liquidez oculta (iceberg) no livro de ofertas | Lacuna de realismo identificada em revisão |
+| Métricas de risco no backtest (Sharpe/Sortino/drawdown/Calmar) | P&L bruto não distingue estratégia robusta de sortuda |

@@ -8,13 +8,13 @@ book:
   date: last-modified
   chapters:
     - index.qmd
-    - fase0_teoria.qmd
     - fase1_simulador.qmd
     - fase2_lee_ready.qmd
     - fase3_kyle_lambda.qmd
     - fase4_decomposicao_spread.qmd
     - fase5_backtest_calibrado.qmd
     - fase6_conclusao.qmd
+    - cronologia.qmd
 
 format:
   html:

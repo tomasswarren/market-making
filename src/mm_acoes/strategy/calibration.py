@@ -46,17 +46,16 @@ def observed_fill_curve(trades: Sequence[SimulatedTrade], seconds_per_day: float
     """Curva empirica (delta, taxa de chegada por dia) usada como proxy para
     calibrar a forma exponencial lambda(delta)=A*exp(-k*delta) do GLFT.
 
-    Para cada trade, delta = |preco execucao - mid antes| e a distancia da
-    cotacao vigente que o agressor efetivamente cruzou. Ressalva importante
-    (ver Fase 5 do livro): no simulador, agressores sempre cruzam EXATAMENTE a
-    cotacao vigente -- nunca posicionam ordens a varias distancias do mid como
-    aconteceria contra um livro de ofertas real com profundidade. A variacao de
-    delta que existe vem quase toda da diferenca de spread entre regimes
-    (normal vs. toxico), o que introduz um confundimento conhecido: regime
-    toxico tem AMBOS spread mais largo e taxa de chegada mais alta, o oposto do
-    que a forma funcional lambda(delta) pressupoe (ceteris paribus). Isso pode
-    fazer a regressao log-linear produzir k com sinal invertido -- documentado
-    e tratado em `calibrate_as_params` (fallback para o k naive nesse caso).
+    Para cada trade, delta = |preco execucao - mid antes| e a distancia do
+    mid que o agressor efetivamente cruzou. Como o livro de ofertas tem
+    profundidade real (10 niveis), uma ordem grande anda varios niveis e
+    executa a um delta maior que uma ordem pequena -- delta varia
+    genuinamente por trade, nao so pela diferenca de spread entre regimes.
+    Ainda e uma proxy (nao uma curva de profundidade "postada" por
+    participantes a distancias variadas do mid, que exigiria modelar
+    ordens-limite com precos-alvo proprios); pode produzir k com sinal
+    invertido em amostras pequenas, tratado em `calibrate_as_params`
+    (fallback para o k naive nesse caso).
     """
     if not trades:
         return np.array([]), np.array([])

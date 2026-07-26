@@ -1,37 +1,91 @@
 # Prefácio {.unnumbered}
 
-Este livro é o segundo de uma série sobre a teoria e a prática empírica de
-*market making* algorítmico. O primeiro projeto (`mm_options`, mercado de
-opções) lida com o caso mais difícil de microestrutura: risco
-multidimensional (Delta, Gamma, Vega), convexidade, e um dealer que precisa
-hedgear continuamente contra um underlying. Este projeto — ações — é o caso
-**mais puro**: risco unidimensional (só inventário em ações), sem
-convexidade, sem gregas. Se o primeiro projeto testa se você sabe lidar com
-a complexidade, este testa se você entende o fenômeno fundamental por trás
-dela: como o fluxo de ordens, informado ou não, se transforma em preço.
+Este livro é o primeiro de uma série sobre a teoria e a prática empírica de
+*market making* algorítmico. Ações são o caso mais **puro** de
+microestrutura: risco unidimensional (só inventário em um ativo), sem
+convexidade, sem gregas — ao contrário de mercados de opções ou de renda
+fixa, onde o dealer também precisa gerenciar Delta, Gamma, Vega ou risco de
+curva. Séries futuras desta coleção tratam desses casos mais complexos;
+este cobre o alicerce.
 
-## Objetivo
+## O destino: um motor de cotação
 
-Você provavelmente já sabe **implementar** a fórmula de Avellaneda &
-Stoikov (2008) — isso é mecânico. O objetivo aqui é outro: **validar
-empiricamente** se as previsões qualitativas da teoria clássica de
-microestrutura realmente aparecem nos dados, antes de confiar nelas para
-calibrar um motor de cotação. Concretamente, o livro percorre quatro
-perguntas, uma por fase:
+Todo o livro converge para uma única pergunta prática: **como um dealer
+deveria cotar bid e ask, momento a momento, dado seu inventário atual?**
+A resposta clássica é o motor de Avellaneda & Stoikov (2008), depois
+estendido por Guéant, Lehalle & Fernandez-Tapia (2013, "GLFT"). O dealer
+desloca sua cotação central (a *reservation price*) para longe do
+inventário que já tem — se está comprado, cota mais barato para vender
+mais rápido — e escolhe a largura do spread balanceando dois efeitos: o
+risco de carregar aquele inventário até zerá-lo, e a intensidade com que
+ordens chegam a cada distância do preço médio.
 
-1. **Fase 2** — dado só o preço e o tamanho de um trade, dá para saber quem
-   iniciou a negociação (comprador ou vendedor agressor)? O algoritmo de
-   Lee & Ready (1991) tenta responder isso sem ver o livro de ofertas
-   diretamente.
-2. **Fase 3** — o quanto um trade move o preço depende de quão "tóxico"
-   (informado) é o fluxo de ordens? Esse é o parâmetro $\lambda$ de Kyle
-   (1985).
-3. **Fase 4** — do spread que um dealer cobra, quanto ele efetivamente
-   embolsa e quanto perde para seleção adversa? Essa é a decomposição de
-   Ho & Stoll (1981) e Glosten & Milgrom (1985).
-4. **Fase 5** — calibrar o motor de Avellaneda-Stoikov/GLFT com parâmetros
-   *estimados* dos passos acima muda o resultado, comparado a assumir os
-   parâmetros a priori?
+$$
+r(s, q, t) = s - q\,\gamma\,\sigma^2\,(T-t)
+\qquad\qquad
+\delta^a + \delta^b = \gamma\sigma^2(T-t) + \frac{2}{\gamma}\ln\!\left(1+\frac{\gamma}{k}\right)
+$$
+
+onde $s$ é o mid observado, $q$ o inventário, $T-t$ o tempo até o fim da
+sessão, e $\lambda(\delta)=A e^{-k\delta}$ é a intensidade de chegada de
+ordens a uma distância $\delta$ do mid. Esse motor tem **três insumos** que
+precisam vir de algum lugar: a volatilidade $\sigma$, o par
+$(A, k)$ que descreve como o mercado reage a cotações mais ou menos
+agressivas, e a aversão a risco $\gamma$ — um parâmetro de preferência do
+próprio dealer, não algo observável no mercado.
+
+Este livro estima os dois primeiros a partir de dados de mercado — e, no
+processo, aprende sobre três outros resultados clássicos de microestrutura
+que fazem esse motor funcionar de verdade:
+
+- Como saber quem iniciou cada negociação (Lee & Ready, 1991) — sem isso,
+  não dá nem para começar a medir fluxo de ordens.
+- O quanto o fluxo de ordens move o preço, e como isso muda em momentos de
+  mercado mais informado (Kyle, 1985) — a peça que estima $\sigma$ de
+  forma consistente com o resto da análise.
+- De onde vem o spread que um dealer cobra, e quanto dele é seleção
+  adversa (Ho & Stoll, 1981; Glosten & Milgrom, 1985) — o contexto teórico
+  que explica por que $A$ e $k$ olhados isoladamente não bastam.
+
+O capítulo final monta o motor com os três insumos e testa, com métricas
+de risco de verdade (não só P&L bruto), se calibrar contra dado observado
+bate simplesmente assumir valores plausíveis.
+
+## Dado 100% sintético — e por quê
+
+Este projeto não usa nenhum dado real de B3, MetaTrader ou
+CedroTech/ProfitDLL. Dado de negócios e livro de ofertas tick-a-tick de um
+ativo líquido exigiria uma assinatura paga e, no caso do ProfitDLL, um
+terminal aberto e logado — infraestrutura fora do escopo de um projeto de
+estudo. Em vez disso, o Capítulo 1 constrói um **simulador de mercado
+sintético**: um livro de ofertas completo de 10 níveis de profundidade,
+com fluxo de ordens gerado por processos de Hawkes multivariados,
+calibrado a faixas plausíveis de uma blue-chip líquida da B3.
+
+Isso levanta uma questão metodológica que vale nomear diretamente: se o
+próprio simulador é construído com lógica de Kyle e Glosten-Milgrom, até
+que ponto "descobrir" essas relações nos dados sintéticos prova alguma
+coisa? A resposta honesta: este livro valida **estimadores** — testa se
+Lee-Ready, a regressão de $\lambda$ de Kyle e a decomposição de spread
+recuperam corretamente relações que existem no ambiente por construção —
+não a teoria econômica em si, que não pode ser falseada por um ambiente
+construído a partir dela mesma. Isso não é uma limitação escondida: é
+declarado aqui, e o design do simulador (Capítulo 1) é feito
+especificamente para minimizar essa circularidade — separando o *timing*
+de eventos (que nunca depende de informação) do *conteúdo* informacional
+de cada ordem (que nunca determina preço diretamente, só influencia
+levemente que tipo de ordem é mais provável). O resultado, nos capítulos
+seguintes, são relações **mensuráveis** — que podem sair fracas, ou no
+sinal errado, ou estatisticamente instáveis com pouca amostra — não
+garantidas por uma fórmula que as escreveu de antemão.
+
+Um capítulo separado, [Cronologia](cronologia.qmd), documenta como esse
+simulador foi construído e testado — os experimentos, os erros de
+calibração encontrados só em escala de produção, e as decisões de design
+que resultaram no comportamento descrito nos capítulos a seguir. Ele é
+opcional para entender a teoria, mas é a leitura certa se o interesse é
+*como* se constrói e depura um simulador de mercado, não só o que ele
+ensina sobre microestrutura.
 
 ## Papers cobertos
 
@@ -46,80 +100,26 @@ perguntas, uma por fase:
   Order Book*.
 - Guéant, O., Lehalle, C.-A., Fernandez-Tapia, J. (2013). *Dealing with the
   Inventory Risk: A Solution to the Market Making Problem*.
-
-## Uma decisão importante: dado 100% sintético
-
-Diferente do que o título "validação empírica" poderia sugerir, este
-projeto **não usa nenhum dado real de B3, MetaTrader ou CedroTech/ProfitDLL**.
-Essa foi uma decisão deliberada, não uma limitação de acesso contornada às
-pressas: dado de negócios e livro de ofertas tick-a-tick de um ativo
-líquido da B3 exigiria uma assinatura paga e, no caso do ProfitDLL, um
-terminal Profit Chart aberto e logado — infraestrutura que foge do escopo
-de um projeto de estudo. Em vez disso, construímos um **simulador de
-mercado sintético** (Fase 1): um livro de ofertas (LOB) completo de 10
-níveis de profundidade por lado, com fluxo de ordens gerado por processos
-de **Hawkes multivariados** (auto- e cross-excitação entre compra/venda a
-mercado, a limite e cancelamentos), calibrado a faixas plausíveis de uma
-blue-chip líquida da B3 (tick de R$0,01, ~30k trades/dia, vol diária de
-poucos por cento).
-
-### A ressalva de circularidade — e como este projeto lida com ela
-
-Uma primeira versão deste simulador (mais simples: chegadas Poisson, um
-único knob `signal_precision` por regime que também determinava o impacto
-de preço por uma fórmula escrita à mão) caiu numa armadilha clássica: como
-o gerador já era construído com a própria equação de Kyle/Glosten-Milgrom
-embutida, "descobrir" que $\lambda$ de Kyle é positivo e maior em regime
-tóxico era, em grande parte, **tautológico** — o simulador tinha sido
-desenhado para produzir exatamente esse resultado. Isso foi identificado
-na revisão do projeto e motivou uma reconstrução completa do simulador
-(não só uma ressalva documentada) — é o design descrito acima e detalhado
-na Fase 1.
-
-A correção central foi separar três canais causais que a versão anterior
-colapsava numa única variável:
-
-1. **Timing/clustering** — só o processo de Hawkes (auto- e
-   cross-excitação entre os 6 tipos de evento). Nunca condicionado a
-   informação: rajadas de atividade emergem da própria dinâmica do
-   processo pontual, não de um regime alternado manualmente.
-2. **Viés agregado de informação** — a única forma pela qual o valor
-   fundamental latente $F_t$ toca o motor é inclinando fracamente as
-   *taxas de chegada* relativas de compra/venda a mercado — nunca o preço
-   diretamente.
-3. **Impacto de preço** — 100% emergente: uma ordem agressiva anda níveis
-   reais do livro de ofertas, consumindo volume de fila de verdade. Não
-   existe mais nenhuma fórmula de impacto escrita à mão.
-
-Isso não elimina toda circularidade possível — o simulador continua sendo,
-no fim das contas, um modelo de como mercados funcionam, escrito por
-alguém que leu a mesma literatura que o livro cita. A diferença é que
-agora **nenhuma das quantidades medidas nas Fases 2–5 (taxa de erro do
-Lee-Ready, $\lambda$ de Kyle, decomposição de spread, P&L do backtest) é
-determinada por uma fórmula equivalente à que a estimará depois** — elas
-emergem da mecânica de matching de um livro de ofertas e de um processo de
-pontos, e podem, em princípio, sair "erradas" (sinal trocado, efeito nulo,
-ordem de grandeza inesperada). A Fase 1 mostra exatamente um caso desses: a
-calibração inicial dos choques de regime tóxico piorou o $\lambda$ medido
-em vez de melhorá-lo, e a calibração final foi ajustada em resposta a essa
-medição — não ao contrário.
-
-Como vantagem adicional que dado real jamais teria: o simulador guarda o
-rótulo verdadeiro (`aggressor_side`, `signal_precision`, `mispricing_aligned`,
-`regime`) de cada trade, então dá para medir a taxa de erro exata de cada
-estimador contra uma verdade conhecida — impossível com dado real, onde
-ninguém sabe o rótulo verdadeiro. A Fase 6 volta a essa discussão e detalha
-o que mudaria com dado real de B3.
+- Huang, W., Rosenbaum, M. (2015). *Simulating and Analyzing Order Book
+  Data: The Queue-Reactive Model*.
+- Bacry, E., Mastromatteo, I., Muzy, J.-F. (2015). *Hawkes Processes in
+  Finance*.
 
 ## Estrutura do livro
 
-- **Fase 0** — teoria: Ho-Stoll, Kyle, Glosten-Milgrom, Avellaneda-Stoikov/GLFT, com as fórmulas na notação usada no código.
-- **Fase 1** — o simulador de mercado sintético.
-- **Fase 2** — classificação de fluxo (Lee & Ready).
-- **Fase 3** — estimação do $\lambda$ de Kyle.
-- **Fase 4** — decomposição do spread.
-- **Fase 5** — backtest do motor AS/GLFT com parâmetros calibrados vs. naive.
-- **Fase 6** — síntese e limitações.
+- **Capítulo 1** — o simulador de mercado sintético: livro de ofertas,
+  processos de Hawkes, e uma prévia do motor de cotação.
+- **Capítulo 2** — quem iniciou o trade? Classificação de fluxo (Lee &
+  Ready).
+- **Capítulo 3** — o quanto o fluxo move o preço? $\lambda$ de Kyle e a
+  estimativa de $\sigma$.
+- **Capítulo 4** — de onde vem o spread? Decomposição de Ho-Stoll e
+  Glosten-Milgrom.
+- **Capítulo 5** — o motor completo: calibração de $A$, $k$, e o backtest
+  naive vs. calibrado com métricas de risco.
+- **Capítulo 6** — síntese.
+- **Cronologia** — o histórico de construção e depuração do simulador
+  (opcional, separado do argumento principal).
 
 Todo o código está em [`src/mm_acoes/`](../src/mm_acoes/), os scripts que
 geram os dados e as figuras deste livro em [`scripts/`](../scripts/), e os

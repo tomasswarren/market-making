@@ -15,7 +15,7 @@ from mm_acoes.pricing.spread_decomposition import (
 
 
 def _quote(ts, mid, regime="normal"):
-    return Quote(timestamp=ts, day=0, bid=mid - 0.05, ask=mid + 0.05, mid=mid, regime=regime)
+    return Quote(timestamp=ts, publish_timestamp=ts, day=0, bid=mid - 0.05, ask=mid + 0.05, mid=mid, regime=regime)
 
 
 def _trade(ts, price, side, mid_before, trader_type="noise"):

@@ -41,7 +41,7 @@ def test_estimate_sigma_from_mid_recovers_known_daily_vol():
     mids = np.concatenate([[s0], mids])
     timestamps = np.arange(0, (n_windows + 1) * window_seconds, window_seconds)
 
-    quotes = [Quote(timestamp=ts, day=0, bid=m - 0.05, ask=m + 0.05, mid=m, regime="normal")
+    quotes = [Quote(timestamp=ts, publish_timestamp=ts, day=0, bid=m - 0.05, ask=m + 0.05, mid=m, regime="normal")
               for ts, m in zip(timestamps, mids)]
 
     sigma_hat = estimate_sigma_from_mid(quotes, window_seconds, seconds_per_day)

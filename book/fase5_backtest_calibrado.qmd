@@ -1,23 +1,39 @@
-# Fase 5 — Backtest do motor AS/GLFT: naive vs. calibrado {#sec-fase5}
+# O motor completo: calibração e backtest {#sec-fase5}
 
-**Pergunta**: alimentar o motor de Avellaneda-Stoikov/GLFT com $\sigma$, $A$
-e $k$ **estimados** dos dados (Fases 2–4) muda o P&L, comparado a assumir
-esses parâmetros a priori? Passo 4, o último, do projeto. Código em
-[`avellaneda_stoikov.py`](../src/mm_acoes/strategy/avellaneda_stoikov.py),
-[`calibration.py`](../src/mm_acoes/strategy/calibration.py) e
-[`backtest/`](../src/mm_acoes/backtest/).
+Os Capítulos 2 a 4 estimaram $\sigma$ (Capítulo 3) e caracterizaram o
+comportamento de spread e seleção adversa por regime (Capítulo 4). Este
+capítulo estima os dois insumos que faltam — $A$ e $k$, a intensidade e a
+sensibilidade de chegada de ordens — monta o motor de Avellaneda-Stoikov
+completo, e testa se cotar com parâmetros medidos bate cotar com um chute
+plausível. Código em
+[`strategy/avellaneda_stoikov.py`](../src/mm_acoes/strategy/avellaneda_stoikov.py),
+[`strategy/calibration.py`](../src/mm_acoes/strategy/calibration.py),
+[`backtest/synthetic_backtest.py`](../src/mm_acoes/backtest/synthetic_backtest.py) e
+[`backtest/statistics.py`](../src/mm_acoes/backtest/statistics.py).
 
-## Calibração
+## De onde vêm $A$ e $k$
 
-$\sigma$ vem da vol diária equivalente do mid realizado, na mesma janela de
-60s usada na Fase 3. $A$ e $k$ vêm de uma regressão log-linear
-$\ln(\text{taxa}) = \ln(A) - k\cdot\delta$ sobre uma curva empírica
-(distância do mid execuda, taxa de chegada) construída do histórico de
-trades — uma proxy, não uma curva real de profundidade de livro (o
-simulador não modela ordens a várias distâncias do mid; ver ressalva no
-código). $\gamma$ **continua assumido**, não calibrado: não é identificável
-só a partir do fluxo de mercado observado, exigiria observar as escolhas de
-risco do próprio dealer.
+Guéant, Lehalle & Fernandez-Tapia (2013) fecham a forma do motor de
+Avellaneda-Stoikov assumindo que a intensidade de chegada de ordens contra
+uma cotação a distância $\delta$ do mid decai exponencialmente:
+
+$$
+\lambda(\delta) = A\, e^{-k\delta}
+$$
+
+$A$ é a intensidade base (quantas ordens por dia chegariam bem no mid); $k$
+controla quão rápido essa intensidade cai conforme o dealer se afasta —
+$k$ grande significa que só cotações muito próximas do mid recebem fluxo;
+$k$ pequeno significa que o mercado tolera cotações mais largas sem parar
+de negociar. Para estimar essa curva, construímos uma versão empírica:
+para cada trade, $\delta = |\text{preço} - \text{mid antes}|$ é a
+distância que o agressor efetivamente cruzou (que agora varia
+genuinamente entre trades, porque o livro de ofertas do Capítulo 1 tem
+profundidade real — uma ordem grande anda mais níveis e executa a um
+$\delta$ maior), agregamos em bins e ajustamos
+$\ln(\text{taxa}) = \ln(A) - k\cdot\delta$ por OLS.
+
+## Calibração completa
 
 ```{python}
 from pathlib import Path
@@ -27,8 +43,7 @@ from mm_acoes.strategy.calibration import calibrate_as_params
 
 simulation = load_simulation(Path("../data/raw/sim_default"))
 # "chute" a priori, nao calibrado -- sigma = s0*vol-alvo (2%), k e A ordens
-# de grandeza plausiveis escolhidas sem olhar o resultado do backtest (mesmos
-# valores usados por scripts/_common.py:build_naive_as_params)
+# de grandeza plausiveis escolhidas sem olhar o resultado do backtest
 naive = ASParams(sigma=30.0 * 0.02, gamma=0.005, k=65.0, A=1000.0, T=1.0)
 
 result = calibrate_as_params(simulation, naive, gamma=naive.gamma, window_seconds=60.0)
@@ -37,40 +52,32 @@ print("calibrado: ", result.calibrated)
 print("fallback de k usado:", result.k_fallback_used)
 ```
 
-#### Achado: o mid observado é tão (ou mais) volátil que o fundamental nominal
+$\hat\sigma$ calibrado ($\approx 0{,}66$) fica muito perto do chute naive
+($0{,}60 = s_0 \times 2\%$) — as duas fontes de vol (a nominal do
+fundamental e a realizada do mid observável) convergem neste ambiente,
+porque qualquer ordem a mercado grande o suficiente — informada ou não —
+pode andar múltiplos níveis do book e mover o touch, então o mid herda
+volatilidade genuína do próprio mecanismo de consumo de liquidez, não só
+do vazamento gradual de informação.
 
-$\hat\sigma_{\text{calibrado}} \approx 0{,}73$ fica **acima** do
-$\sigma_{\text{naive}}=0{,}60$ (que é só $s_0 \times$ vol-alvo de 2% — a
-estimativa "óbvia" que qualquer analista faria de cabeça). Isso é o
-oposto do que uma versão anterior deste capítulo encontrou, e a razão está
-no próprio mecanismo do novo simulador (@sec-fase1): como o mid agora
-emerge de um livro de ofertas real, **qualquer** ordem a mercado grande o
-suficiente — informada ou não — pode andar múltiplos níveis do book e
-mover o touch. No design antigo, só trades informados moviam o mid
-(por uma fórmula direta); aqui, o mid herda volatilidade genuína do
-próprio mecanismo de consumo de liquidez, não só do vazamento gradual de
-informação. Um analista que calibrasse $\sigma$ olhando só a vol histórica
-do mid (sem saber que o "naive" veio de uma estimativa de bolso) chegaria
-exatamente ao valor calibrado — mais alto, não mais baixo.
+$\hat k$ calibrado ($\approx 8{,}9$) é bem menor que o naive ($65$),
+implicando um spread de liquidez ótimo bem mais largo — o mercado deste
+ambiente tolera cotações mais afastadas do que o chute naive assumia.
+$\hat A$ calibrado ($\approx 5551$) é ordens de magnitude maior que o
+chute naive ($1000$) — o naive subestimou brutalmente o volume de ordens
+disponível para captura: cotando como se houvesse ~1000 ordens/dia
+disponíveis quando na verdade há dezenas de milhares, o motor naive fica
+"esperando" fills que raramente chegam no preço que ele cotou.
 
-$\hat k$ calibrado ($\approx 10{,}2$) é bem **menor** que o naive ($65$),
-implicando um spread ótimo de liquidez mais largo — o oposto do "mais
-competitivo" que uma versão anterior relatava. $\hat A$ calibrado
-($\approx 10{.}079$) é ordens de magnitude maior que o chute naive
-($1000$) — nisso a leitura se mantém: o naive subestimou brutalmente o
-volume de ordens disponível para captura, então o motor calibrado, mesmo
-cotando um pouco mais largo por trade, tem muito mais oportunidades de
-fechar negócio.
+## Comparação walk-forward
 
-## Comparação walk-forward: naive vs. calibrado
-
-Para cada dia $i \geq 10$: calibra usando só os dias $[0, i)$ (nunca usa
-dado do dia testado ou futuro), roda o backtest do dia $i$ com os
-parâmetros naive **e** calibrados, acumula o P&L (transação + mark-to-market
-residual) de cada um.
+Para cada dia $i \geq 10$: calibra usando só os dias $[0, i)$ — nunca usa
+dado do dia testado ou futuro —, roda o backtest do dia $i$ com os
+parâmetros naive **e** calibrados, acumula o P&L de cada um.
 
 ```{python}
 from mm_acoes.backtest.calibration_comparison import compare_naive_vs_calibrated
+from mm_acoes.backtest.statistics import summarize
 
 comparison = compare_naive_vs_calibrated(
     simulation, naive, gamma=naive.gamma, min_calibration_days=10,
@@ -88,40 +95,80 @@ print(f"dias em que o calibrado supera o naive: {n_wins}/{len(comparison.days_te
 
 ![P&L acumulado (esquerda) e distribuição do P&L diário (direita): naive vs. calibrado.](figures/fase5_pnl_naive_vs_calibrado.png)
 
-#### Achado: calibração não só reduz a perda — vira o jogo para lucro
+Calibrar $A$ e $k$ contra dados observados não é um ajuste incremental
+aqui: o P&L total vai de uma perda grande ($-\text{R}\$443.780$) para um
+lucro modesto ($+\text{R}\$26.107$), vencendo em 20 de 20 dias testados.
+A causa dominante, ligando de volta à seção anterior: o naive erra $A$
+por uma ordem de magnitude, então cota como se o mercado fosse muito mais
+devagar do que realmente é — perde a maior parte do fluxo para quem cota
+mais perto do que realmente está acontecendo.
 
-O motor calibrado vence o naive nos 20 dias testados (20/20), e o P&L
-total vai de uma perda grande ($-405.363$) para um **lucro** modesto
-($+10.658$) — não apenas uma perda menor. O P&L médio diário do naive
-($-20.268$, desvio $1.403$) é consistentemente e fortemente negativo; o
-calibrado ($+533$, desvio $1.224$) fica em torno de zero, positivo na
-média mas com dias de perda também — nem todo dia é lucrativo, mas o
-conjunto é. Não forçamos essa conclusão para caber numa narrativa limpa:
-é o número que saiu desta rodada, e ele é mais favorável do que uma versão
-anterior deste projeto encontrou (que ficava negativa mesmo calibrada).
+## P&L bruto não é a métrica certa — risco ajustado é
 
-A leitura mais provável, juntando com os achados da Fase 4: o naive perde
-tanto principalmente porque erra $A$ (intensidade de chegada de ordens)
-por uma ordem de magnitude — cotando como se houvesse ~1000 ordens/dia
-disponíveis quando na verdade há dezenas de milhares, o motor naive fica
-"esperando" fills que raramente chegam no preço que ele cotou, perdendo a
-maior parte do fluxo para quem cota mais perto do mercado. O motor
-calibrado, mesmo com um spread de liquidez mais largo por trade ($\hat k$
-menor), captura um volume muito maior de trades porque sua estimativa de
-intensidade de chegada está na escala certa. Isso é consistente com o
-achado da Fase 4 de que o dealer passivo (a média do mercado) já sai à
-frente mesmo no regime tóxico — um motor calibrado corretamente na escala
-de volume certa consegue, em parte, capturar esse resultado favorável;
-um motor mal calibrado (o naive) não chega nem perto, porque está cotando
-para o mercado errado.
+```{python}
+naive_summary = summarize(comparison.naive_pnls, annualization_factor=252.0)
+calibrated_summary = summarize(comparison.calibrated_pnls, annualization_factor=252.0)
+print(f"naive:     sharpe={naive_summary.sharpe:.2f}  sortino={naive_summary.sortino:.2f}  "
+      f"max_drawdown={naive_summary.max_drawdown:.2f}  calmar={naive_summary.calmar:.2f}")
+print(f"calibrado: sharpe={calibrated_summary.sharpe:.2f}  sortino={calibrated_summary.sortino:.2f}  "
+      f"max_drawdown={calibrated_summary.max_drawdown:.2f}  calmar={calibrated_summary.calmar:.2f}")
+```
 
-## Conclusão da Fase 5
+![Drawdown acumulado (distância do pico anterior de P&L): naive vs. calibrado.](figures/fase5_drawdown.png)
 
-Calibrar $\sigma$, $A$, $k$ a partir dos dados observados — em vez de
-assumi-los — não é um ajuste incremental aqui: é a diferença entre uma
-estratégia fortemente deficitária e uma modestamente lucrativa, e a causa
-principal é a ordem de magnitude errada de $A$ no chute naive, não um
-ajuste fino de $\sigma$ ou $k$. O resultado depende da escala específica
-deste mercado sintético (spread ~38bps, ~12 mil trades/dia) — o ponto
-metodológico generaliza (calibrar contra dado observado bate um chute a
-priori), mas a magnitude exata do ganho, não.
+Quatro métricas, quatro perguntas diferentes sobre a mesma série de P&L
+diário:
+
+- **Sharpe** (retorno médio em excesso por unidade de desvio padrão,
+  anualizado): o naive tem Sharpe **-260,9** — um número extremo, mas
+  informativo: não é só que o naive perde dinheiro, é que ele perde de
+  forma **consistente** (desvio-padrão diário de R\$1.316 é pequeno frente
+  a uma perda média diária de R\$22.189) — um Sharpe muito negativo com
+  módulo grande indica uma estratégia estruturalmente quebrada, não uma
+  sequência de azar. O calibrado tem Sharpe +26,3 — positivo e
+  consistente, também com módulo grande pela mesma razão (baixa dispersão
+  relativa ao retorno médio positivo).
+- **Sortino** (como o Sharpe, mas o denominador só penaliza dias abaixo do
+  alvo, não volatilidade positiva): o naive tem -15,85 — más notícias na
+  mesma direção do Sharpe. O calibrado retorna **infinito** — não é um
+  erro de cálculo: nos 20 dias testados, o P&L calibrado nunca ficou
+  abaixo do alvo (zero) em nenhum dia individual pior o suficiente para
+  produzir um desvio *downside* mensurável, então o denominador da fórmula
+  vai a zero. Isso não significa "risco zero para sempre" — significa
+  "nesta amostra particular de 20 dias, não observamos nenhum dia ruim o
+  bastante". É um artefato conhecido de métricas baseadas em downside
+  deviation com amostras pequenas ou sortudas, não uma propriedade
+  garantida da estratégia daqui para frente.
+- **Max drawdown** (maior queda pico-a-vale do P&L acumulado, em reais):
+  o naive teve um drawdown de R\$421.891 — quase o tamanho da perda total,
+  porque a curva de P&L do naive é quase monotonicamente decrescente (ver
+  figura). O calibrado teve drawdown de **R\$0,00**: o P&L acumulado do
+  motor calibrado nunca caiu abaixo de um pico anterior nos 20 dias
+  testados — a curva de P&L é monotonicamente não decrescente nesta
+  amostra.
+- **Calmar** (retorno anualizado dividido pelo maior drawdown): herda o
+  mesmo problema de infinito do Sortino quando o drawdown é zero — o
+  calibrado retorna infinito pela mesma razão.
+
+A leitura honesta: os infinitos não são um bug nem uma alegação de que o
+motor calibrado é "livre de risco" — são o resultado matemático correto de
+uma amostra de 20 dias em que ele nunca teve um dia consecutivo ruim o
+suficiente para gerar downside ou drawdown mensurável. Com uma amostra
+maior (mais dias testados), é esperado que esses valores deixem de ser
+infinitos — a mensagem real destas métricas é qualitativa: o motor
+calibrado não só ganhou mais, ganhou de forma muito mais estável (Sharpe
+positivo e razoavelmente grande, drawdown mínimo) que o naive (Sharpe
+fortemente negativo, drawdown quase do tamanho da perda total).
+
+## Conclusão
+
+Calibrar $A$ e $k$ contra dados observados — junto com o $\sigma$ do
+Capítulo 3 — não é um refinamento incremental neste ambiente: é a
+diferença entre uma estratégia estruturalmente deficitária e uma
+modestamente lucrativa e estável, e a causa principal é a ordem de
+magnitude errada de $A$ no chute naive. As métricas de risco confirmam que
+essa melhora não é só P&L médio maior — é uma mudança qualitativa na
+consistência da estratégia. $\gamma$ continua um parâmetro assumido, não
+calibrado (Capítulo 4) — o próximo passo natural, fora do escopo deste
+livro, seria testar a sensibilidade do resultado a diferentes valores de
+$\gamma$ nesse mesmo ambiente.

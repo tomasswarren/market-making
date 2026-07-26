@@ -10,8 +10,9 @@ from mm_acoes.data.trade_classification import (
 )
 
 
-def _quote(ts, mid, half_spread=0.05, regime="normal"):
-    return Quote(timestamp=ts, day=0, bid=mid - half_spread, ask=mid + half_spread, mid=mid, regime=regime)
+def _quote(ts, mid, half_spread=0.05, regime="normal", publish_ts=None):
+    return Quote(timestamp=ts, publish_timestamp=ts if publish_ts is None else publish_ts,
+                 day=0, bid=mid - half_spread, ask=mid + half_spread, mid=mid, regime=regime)
 
 
 def _trade(ts, price):
@@ -27,6 +28,15 @@ def test_prevailing_quote_at_returns_last_quote_before_timestamp():
     quotes = [_quote(0, 10.0), _quote(5, 10.1), _quote(10, 10.2)]
     q = prevailing_quote_at(quotes, timestamp=7)
     assert q.mid == 10.1
+
+
+def test_prevailing_quote_at_uses_publish_timestamp_not_true_timestamp():
+    # a quote em ts=5 (preco 10.1) so fica publicamente visivel em
+    # publish_ts=20 -- um observador em ts=7 ainda so tem a quote anterior
+    # (ts=0, preco 10.0), mesmo o book "de verdade" ja tendo mudado em ts=5.
+    quotes = [_quote(0, 10.0), _quote(5, 10.1, publish_ts=20.0), _quote(25, 10.2, publish_ts=26.0)]
+    q = prevailing_quote_at(quotes, timestamp=7)
+    assert q.mid == 10.0
 
 
 def test_quote_rule_price_above_mid_is_buy():
@@ -94,3 +104,16 @@ def test_lee_ready_on_simulator_output_is_plausible_and_imperfect():
     rate = misclassification_rate(predicted, ground_truth)
     # o algoritmo deve ser util (bem melhor que 50/50) mas nao perfeito
     assert 0.0 < rate < 0.4
+
+
+def test_additional_lag_does_not_reduce_misclassification_rate():
+    params = MarketParams(seconds_per_day=3600, n_days=10)
+    result = simulate_market(params, seed=99)
+    ground_truth = [t.aggressor_side for t in result.trades]
+
+    rate_no_extra_lag = misclassification_rate(
+        classify_lee_ready(result.trades, result.quotes, lag_seconds=0.0), ground_truth)
+    rate_more_lag = misclassification_rate(
+        classify_lee_ready(result.trades, result.quotes, lag_seconds=2.0), ground_truth)
+
+    assert rate_more_lag >= rate_no_extra_lag

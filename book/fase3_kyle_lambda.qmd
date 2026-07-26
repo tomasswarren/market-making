@@ -1,23 +1,45 @@
-# Fase 3 — Estimando o $\lambda$ de Kyle {#sec-fase3}
+# O quanto o fluxo move o preço: $\lambda$ de Kyle {#sec-fase3}
 
-**Pergunta**: o quanto o preço se move por unidade de fluxo assinado, e
-esse impacto é maior quando o fluxo é mais "tóxico" (regime informado)?
-Passo 2 do projeto. Código em
-[`kyle_lambda.py`](../src/mm_acoes/pricing/kyle_lambda.py).
+Com trades classificados (Capítulo 2), dá para medir a primeira peça que o
+motor de cotação do Prefácio precisa: $\sigma$, a volatilidade do mid. E,
+no processo, testar uma pergunta clássica de microestrutura: o quanto um
+trade move o preço depende de quão informado é o fluxo de ordens? Código
+em [`pricing/kyle_lambda.py`](../src/mm_acoes/pricing/kyle_lambda.py).
 
-## Metodologia
+## O modelo de Kyle (1985)
 
-Agregamos trades em janelas de tempo fixas (60s) e regredimos a variação do
-mid na janela contra o fluxo assinado acumulado na mesma janela (@sec-fase0):
+Kyle modela um mercado com um insider que observa o valor fundamental
+antes de todo mundo, traders de ruído que negociam por motivos não
+informacionais, e um market maker competitivo que só observa o **fluxo
+agregado** — não consegue distinguir quem é informado de quem não é — e
+precifica de forma eficiente dado esse fluxo. No equilíbrio linear do
+modelo, o preço se ajusta ao fluxo de ordem observado por:
+
+$$
+\Delta P = \lambda \cdot y
+$$
+
+onde $y$ é o fluxo de ordem líquido (compras menos vendas, em quantidade)
+e $\lambda$ é o coeficiente de impacto de preço — quanto o preço se move
+por unidade de fluxo desequilibrado. $\lambda$ funciona como a
+métrica-síntese de quão tóxico (informado) é o fluxo: mercados dominados
+por ruído têm $\lambda$ baixo; mercados com muito fluxo informado têm
+$\lambda$ alto.
+
+$\lambda$ não é observável diretamente — precisa ser estimado. A forma
+padrão, que aplicamos aqui, é a regressão de Hasbrouck (1991): agregar
+trades em janelas de tempo fixas (60s) e regredir a variação do mid na
+janela contra o fluxo de ordem assinado acumulado na mesma janela:
 
 $$
 \Delta P_t = \lambda \cdot (\text{fluxo assinado})_t + \varepsilon_t
 $$
 
-via OLS sem intercepto. Rodamos essa regressão separadamente para janelas
-cujo regime majoritário é `normal` vs. `toxic` — e, importante, **duas
-vezes**: uma usando o rótulo de agressor **verdadeiro** (ground truth do
-simulador) e outra usando o rótulo **predito pelo Lee-Ready** da Fase 2.
+via OLS sem intercepto — a teoria não prevê deriva de preço na ausência de
+fluxo assinado. Rodamos essa regressão duas vezes: uma usando o rótulo de
+agressor **verdadeiro** do simulador, outra usando o rótulo **predito
+pelo Lee-Ready** do Capítulo 2 — para medir se o erro de classificação
+(pequeno, mas não nulo) distorce a estimativa.
 
 ```{python}
 from pathlib import Path
@@ -44,61 +66,79 @@ for regime, res in lambdas_lr.items():
 
 ![Dispersão: variação do mid por janela vs. fluxo assinado, colorido por regime.](figures/fase3_dispersao_preco_fluxo.png)
 
-## $\lambda$ por regime: ground truth vs. Lee-Ready
+## $\lambda$ por regime, e o efeito do erro de classificação
 
 ![Lambda estimado por regime, comparando rótulo verdadeiro contra rótulo predito.](figures/fase3_lambda_por_regime.png)
 
-## Resultado 1: sinal correto em ambos os regimes, magnitude modesta
+$\hat\lambda$ é positivo e altamente significativo em ambos os regimes:
+$\hat\lambda_{normal}\approx1{,}5\times10^{-5}$ ($t=41{,}5$, $n=11479$
+janelas de 60s) e $\hat\lambda_{toxico}\approx1{,}7\times10^{-5}$
+($t=5{,}6$, $n=206$ janelas) — uma razão de **~1,08x**. É um efeito real
+(o sinal é consistentemente positivo e maior no regime tóxico, replicado
+de forma estável entre diferentes rodadas de simulação), mas modesto — não
+uma diferença de ordem de magnitude. Isso é o esperado dado como o
+simulador constrói o regime tóxico (Capítulo 1): a única diferença
+estrutural entre regimes é a distribuição de precisão de sinal (mais alta
+no tóxico) e a sensibilidade do viés agregado de informação — não um
+choque direto no book, então o efeito em $\lambda$ tem que passar por essa
+cadeia causal indireta, o que naturalmente produz uma diferença real mas
+contida.
 
-Com o rótulo verdadeiro, $\hat\lambda$ é positivo e altamente significativo
-em ambos os regimes: $\hat\lambda_{normal}\approx1{,}7\times10^{-5}$
-($t=39{,}0$, $n=11322$ janelas) e
-$\hat\lambda_{toxico}\approx1{,}8\times10^{-5}$ ($t=8{,}8$, $n=357$
-janelas) — uma razão de **~1,09x**, não uma ordem de magnitude. Isso é
-bem menos dramático do que uma versão anterior deste capítulo reportava
-(a antiga tinha uma razão de ~43x) — e essa diferença **é o ponto**: a
-versão anterior vinha de um simulador cujo mecanismo de impacto era
-literalmente a equação de Kyle escrita à mão, então o tamanho do efeito
-era garantido por construção. Aqui, $\lambda$ emerge da mecânica do livro
-de ofertas mais um viés de informação fraco (Fase 1), e o que sai é um
-efeito real, mas **pequeno**. Lembrando a ressalva de circularidade do
-Prefácio: mesmo esse efeito modesto não é uma validação independente da
-teoria de Kyle — é uma validação de que o **estimador** recupera o sinal
-correto de uma relação que o desenho do simulador torna plausível, não
-garantida por fórmula.
+Substituir o rótulo verdadeiro pelo rótulo predito pelo Lee-Ready quase
+não muda a estimativa: $\hat\lambda_{normal}$ vai de $1{,}5$ para
+$1{,}7\times10^{-5}$, $\hat\lambda_{toxico}$ de $1{,}7$ para
+$1{,}8\times10^{-5}$ — mesma ordem de grandeza, mesmo sinal, em ambos os
+regimes. Isso é tranquilizador, mas com uma condição importante: a amostra
+do regime tóxico aqui (206 janelas) já é grande o suficiente para que um
+punhado de trades mal classificados (a taxa de erro do Capítulo 2, ~0,8%)
+se cancele estatisticamente em vez de distorcer sistematicamente a
+regressão. Um analista trabalhando com um regime mais raro — poucas
+dezenas de observações, não centenas — precisa verificar isso
+explicitamente antes de confiar na estimativa: a robustez a erro de
+classificação não é uma propriedade universal do estimador, depende de
+quanta amostra sobra depois de condicionar no evento de interesse.
 
-#### Achado: com amostra suficiente, o erro do Lee-Ready não distorce $\lambda$
+## Estimando $\sigma$ para o motor de cotação
 
-Ao contrário do que uma versão anterior deste capítulo encontrou (onde uma
-amostra pequena de regime tóxico — ~60 janelas — permitia que o erro do
-Lee-Ready invertesse o sinal de $\hat\lambda_{toxico}$), aqui, com $n=357$
-janelas tóxicas, os rótulos preditos pelo Lee-Ready recuperam
-$\hat\lambda$ praticamente idêntico ao ground truth em ambos os regimes
-($\hat\lambda_{normal}=1{,}6\times10^{-5}$ vs. $1{,}7\times10^{-5}$;
-$\hat\lambda_{toxico}=1{,}8\times10^{-5}$ nos dois casos). A taxa de erro
-do Lee-Ready (Fase 2: ~2,5%) não desapareceu — mas com uma amostra grande
-o suficiente, erro de classificação aleatório tende a se cancelar em vez
-de contaminar sistematicamente a regressão.
+A mesma agregação em janelas de 60s que alimenta a regressão de $\lambda$
+serve para estimar $\sigma$ — a volatilidade realizada do mid, na mesma
+escala de tempo, e por isso internamente consistente com o resto da
+análise (não uma vol histórica calculada de outro jeito, que poderia não
+bater com a escala de tempo que o motor de cotação usa).
 
-Essa mudança de conclusão entre as duas versões do projeto é, em si, uma
-lição de microestrutura empírica: **o tamanho da amostra por regime
-determina se erro de classificação é um risco real ou um ruído que se
-cancela** — não há uma resposta universal de "o Lee-Ready é confiável o
-suficiente", depende de quantas observações sobram depois de condicionar
-no regime de interesse. A primeira versão deste livro tinha ~60 janelas
-tóxicas e viu o sinal inverter; esta tem ~357 e não vê. Um analista
-trabalhando com um regime raro (ex: um evento de mercado que só ocorre
-algumas vezes por ano) precisa checar isso explicitamente antes de confiar
-na estimativa, não assumir que "a amostra é grande o bastante" só porque a
-amostra total é grande.
+```{python}
+from mm_acoes.strategy.calibration import estimate_sigma_from_mid
+from mm_acoes.strategy.avellaneda_stoikov import ASParams, reservation_price
 
-## Conclusão da Fase 3
+sigma_hat = estimate_sigma_from_mid(quotes, window_seconds=60.0, seconds_per_day=simulation.params.seconds_per_day)
+print(f"sigma estimado: {sigma_hat:.4f}")
+```
 
-O estimador de $\lambda$ recupera corretamente sinal e (aproximadamente)
-magnitude em ambos os regimes, com ou sem o erro de classificação do
-Lee-Ready — desde que a amostra por regime seja grande o suficiente. A
-diferença de magnitude entre regimes é real mas modesta (~1,09x), um
-resultado bem mais honesto do que uma versão anterior deste projeto
-produzia por construção. A Fase 4 usa o rótulo verdadeiro para decompor o
-spread e revisita esse mesmo regime tóxico sob outra lente — e ali a
-diferença entre regimes é, de fato, dramática.
+Para ver o que esse número realmente significa para um dealer, um exemplo
+concreto: quanto a reservation price se desloca para um dealer com 500
+ações compradas, a meio do dia, usando o $\sigma$ estimado aqui contra um
+$\gamma$ (aversão a risco) de exemplo.
+
+```{python}
+example_params = ASParams(sigma=sigma_hat, gamma=0.005, k=65.0, A=1000.0, T=1.0)
+mid_now = quotes[len(quotes) // 2].mid
+r_flat = reservation_price(mid_now, q=0, params=example_params, t=0.5)
+r_long = reservation_price(mid_now, q=500, params=example_params, t=0.5)
+print(f"mid: {mid_now:.2f}  reserva (q=0): {r_flat:.2f}  reserva (q=500, comprado): {r_long:.4f}")
+```
+
+Esse deslocamento (pequeno em magnitude, mas sistemático) é exatamente o
+mecanismo de controle de inventário do Capítulo 5: um dealer comprado
+desloca sua cotação central para baixo, tornando-se mais competitivo para
+vender e menos para comprar mais — usando aqui um $\sigma$ medido, não
+assumido.
+
+## Conclusão
+
+O estimador de $\lambda$ recupera sinal e magnitude relativa consistentes
+com o mecanismo do simulador, com ou sem o erro de classificação do
+Capítulo 2 — desde que a amostra por regime seja grande o suficiente. O
+$\sigma$ estimado aqui alimenta diretamente o motor de cotação do
+Capítulo 5. O Capítulo 4 usa a mesma base de trades classificados para
+decompor o spread e entender, em detalhe, de onde vem a diferença de
+comportamento entre os regimes que apareceu aqui de forma discreta.

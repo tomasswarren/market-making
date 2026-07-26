@@ -1,128 +1,137 @@
-# Fase 1 — O simulador de mercado sintético (LOB + Hawkes) {#sec-fase1}
+# O simulador de mercado sintético {#sec-fase1}
 
-Esta fase foi **reconstruída do zero**. Uma primeira versão (Poisson puro,
-um único `signal_precision` por regime que também determinava o impacto de
-preço por fórmula) foi identificada como circular demais — validava a
-própria fórmula que a colocou lá. Este capítulo descreve o design que a
-substituiu: um livro de ofertas real de 10 níveis + fluxo de ordens gerado
-por processos de Hawkes multivariados. Código completo em
+Este capítulo constrói o mercado que todos os outros vão analisar: um
+livro de ofertas com profundidade real e um fluxo de ordens gerado por
+processos estocásticos que capturam propriedades genuínas de mercados
+eletrônicos — não uma série de preços aleatória com ruído em cima. O
+código completo está em
 [`data/lob.py`](../src/mm_acoes/data/lob.py),
 [`data/hawkes.py`](../src/mm_acoes/data/hawkes.py),
-[`data/signals.py`](../src/mm_acoes/data/signals.py),
-[`data/regimes.py`](../src/mm_acoes/data/regimes.py) e
-[`data/simulator.py`](../src/mm_acoes/data/simulator.py) (o orquestrador).
+[`data/signals.py`](../src/mm_acoes/data/signals.py) e
+[`data/regimes.py`](../src/mm_acoes/data/regimes.py), orquestrados por
+[`data/simulator.py`](../src/mm_acoes/data/simulator.py).
 
-## Por que reconstruir
+## O livro de ofertas
 
-Uma revisão do design original encontrou o seguinte: traders informados
-recebiam `sign(F_t - M_t)` diretamente, com um único knob
-`signal_precision` por regime, e o impacto permanente de preço era uma
-fórmula escrita à mão (`informativeness × intensity_factor`) — essencialmente
-a própria equação de Kyle/Glosten-Milgrom copiada para dentro do gerador.
-"Descobrir" depois que $\lambda$ de Kyle é positivo e maior em regime
-tóxico não provava nada além de que a fórmula tinha sido copiada
-corretamente. Uma pesquisa da literatura de simulação de microestrutura
-(zero-intelligence/Poisson, *queue-reactive* — Huang & Rosenbaum 2015,
-processos de Hawkes multivariados — Bacry, Mastromatteo & Muzy 2015, e
-modelos multiagente completos) apontou o híbrido *queue-reactive* +
-Hawkes como o ponto de equilíbrio certo para um projeto deste porte: realismo
-genuíno sem o custo de um simulador multiagente completo.
+Um livro de ofertas real tem múltiplos níveis de preço de cada lado (bid e
+ask), cada um com uma fila de volume esperando execução. Seguimos a
+convenção *queue-reactive* de Huang & Rosenbaum (2015): cada nível guarda
+um volume **agregado** (sem rastrear ordens individuais dentro da fila),
+com 10 níveis de profundidade rastreados por lado, indexados relativos ao
+*touch* (o melhor preço) de cada lado.
 
-## O livro de ofertas (`lob.py`)
+O touch se move de duas formas. Quando o nível 0 esgota — uma ordem a
+mercado consome toda a fila ali, ou um cancelamento total a esvazia — a
+janela desliza, afastando o touch do centro do book e revelando um novo
+nível mais profundo. Quando uma ordem a limite chega agressiva o
+suficiente para postar um preço melhor que o touch atual, ela **aperta**
+o spread em 1 tick. Sem nenhuma força puxando o spread de volta, porém,
+essas duas dinâmicas juntas fazem o spread caminhar aleatoriamente sem
+limite: cada esgotamento afasta o preço, e nada garante compensação. A
+correção é realista, não só técnica: a probabilidade de uma ordem a
+limite apertar o spread cresce com o spread atual —
 
-Convenção *queue-reactive*: volume **agregado** por nível de preço (sem
-identidade/FIFO de ordem individual), 10 níveis rastreados por lado,
-indexados relativos ao *touch* de cada lado. Duas dinâmicas de movimento do
-touch:
+$$
+p_{\text{aperta}}(\text{spread}) = \min\!\left(0{,}9,\; \max\!\left(0{,}03,\; 0{,}25 \cdot \frac{\text{spread}}{\text{tick} \cdot 1}\right)\right)
+$$
 
-- **Depleção**: quando o nível 0 esvazia (ordem a mercado ou cancelamento
-  total), a janela desliza afastando o touch do centro, revelando um novo
-  nível mais profundo (semeado por uma profundidade "típica" que decai com
-  a distância — nunca observada diretamente, só usada para inicializar um
-  nível recém-revelado).
-- **Aperto** (`improve`): uma ordem a limite agressiva o bastante para
-  postar um preço melhor que o touch atual aperta o spread em 1 tick.
+um spread anormalmente largo atrai mais liquidez agressiva — exatamente o
+que dealers e HFTs fazem de verdade ao ver uma oportunidade de capturar
+edge. Essa força de reversão mantém o spread num equilíbrio dinâmico em
+vez de um passeio aleatório sem limite.
 
-Uma ordem a mercado **anda níveis de verdade**, consumindo volume real —
-é aqui que o impacto de preço deixa de ser uma fórmula e passa a ser
-mecânico: uma ordem maior anda mais níveis, produz mais impacto, e a
-relação entre tamanho e impacto é uma **saída** do motor, não uma entrada
-(validado na seção de fatos estilizados abaixo).
+### Liquidez oculta
 
-#### Achado: sem uma força de reversão, o spread explode
+Parte das ordens a limite reais em mercados eletrônicos são *iceberg*:
+só uma fração do volume postado fica visível para qualquer participante;
+o resto é uma reserva oculta que só se revela quando a fatia visível se
+esgota. Modelamos isso diretamente: com alguma probabilidade, uma ordem a
+limite recém-chegada tem só 10–40% do seu volume mostrado no book público
+(o que `queue_volume` reporta — fiel ao que qualquer feed de mercado real
+mostraria); o resto é reserva oculta associada àquele nível. Quando uma
+ordem a mercado esgota a fatia visível de um nível e ainda há reserva
+oculta ali, ela é revelada de uma vez, e a ordem a mercado continua
+consumindo no **mesmo** nível de preço — o touch só anda quando visível e
+oculto se esgotam juntos. Isso significa que a profundidade que qualquer
+observador vê no book **subestima sistematicamente** quanto volume
+realmente é preciso para mover o preço — um viés real de dado de mercado
+observável, reproduzido aqui de propósito.
 
-A primeira versão deste motor **não** tinha nenhuma probabilidade
-dependente do estado para o aperto do spread — e o spread, sem nada
-puxando-o de volta, andava em passeio aleatório: de ~2 ticks na abertura
-para **milhares de bps** ao fim de uma sessão de 6h30 (uma medição real
-desse bug: spread médio de 3383 bps antes da correção). A causa é simples:
-depleção do touch (ordens a mercado, cancelamentos) só afasta o preço;
-nada trazia ele de volta com força suficiente. A correção — realista, não
-só um artifício técnico — foi tornar a probabilidade de uma ordem a limite
-apertar o spread **crescente com o spread atual**: um spread anormalmente
-largo atrai mais liquidez agressiva, exatamente o que dealers e HFTs fazem
-de verdade ao ver uma oportunidade de capturar edge. Isso cria uma força de
-reversão genuína, e o spread passa a oscilar num equilíbrio dinâmico (ver
-teste de regressão `test_spread_does_not_drift_unbounded_over_a_full_session`).
+## O fluxo de ordens: processos de Hawkes
 
-## O motor de Hawkes (`hawkes.py`)
+O jeito mais simples de gerar chegada de ordens é um processo de Poisson:
+eventos independentes, taxa constante. Mercados reais não funcionam assim
+— ordens chegam em rajadas. Um grande comprador frequentemente fatia uma
+ordem em várias menores; uma ordem agressiva que consome um lado do book
+provoca reação do lado oposto (reposição de liquidez, cancelamentos de
+reprecificação). Um **processo de Hawkes** captura isso: a intensidade de
+chegada de um tipo de evento aumenta temporariamente depois de cada
+ocorrência (auto-excitação) e pode aumentar a intensidade de outros tipos
+de evento também (cross-excitação), decaindo de volta à taxa base com o
+tempo:
 
-Seis tipos de evento: compra/venda a mercado (MB/MS), compra/venda a
-limite (LB/LS), cancelamento de compra/venda (CB/CS). Kernel exponencial
-com decaimento por tipo-fonte — permite uma recursão Markoviana eficiente
-(sem recalcular uma soma de convolução a cada evento) e simulação via
-*thinning* de Ogata.
+$$
+\lambda_i(t) = \mu_i(t) + \sum_{j} \sum_{t_k < t} \alpha_{ij}\, e^{-\beta_j (t - t_k)}
+$$
 
-Sinais de excitação consistentes com a literatura (Bacry et al. 2016,
-Toke & Pomponio 2012), não calibrados contra dado real (decisão 100%
-sintética do projeto):
+Modelamos 6 tipos de evento: compra e venda a mercado (MB, MS), compra e
+venda a limite (LB, LS), cancelamento de compra e de venda (CB, CS). A
+matriz de excitação $\alpha$ segue o consenso qualitativo da literatura
+(Bacry, Mastromatteo & Muzy, 2015): auto-excitação forte na diagonal
+(clustering/order splitting); MB (que consome o lado ask) excita LS e CB
+— reposição de liquidez no ask e reprecificação no bid, o mecanismo de
+resiliência de um book real; MB e MS se excitam mutuamente, mais fraco que
+a auto-excitação — fluxo agressivo de ambos os lados tende a se aglomerar
+em períodos de alta atividade. As magnitudes exatas são plausíveis, não
+calibradas contra dado real de B3 (decisão de dado 100% sintético do
+projeto) — mas o **sinal** de cada entrada da matriz vem da literatura
+empírica de order flow, não de uma escolha arbitrária.
 
-- **Auto-excitação** forte na diagonal — order splitting/herding/clustering.
-- **MB excita LS e CB** (consumir o ask provoca reposição de liquidez do
-  lado ask + reprecificação/cancelamento do lado bid) — mecanismo de
-  resiliência do book. Espelhado para MS.
-- **MB e MS se excitam mutuamente**, mais fraco que a auto-excitação — fluxo
-  agressivo de ambos os lados tende a se aglomerar em períodos de alta
-  atividade.
+Simular um processo de Hawkes exige mais cuidado que amostrar de uma
+distribuição fixa, porque a intensidade muda a cada evento aceito. O
+algoritmo de *thinning* de Ogata resolve isso: propõe um candidato a
+partir de um limitante superior (a intensidade total no instante atual,
+que só decai entre eventos), aceita com probabilidade proporcional à
+intensidade real no instante do candidato, e repete se rejeitado.
 
-## Onde a informação entra — e onde não pode entrar
+## Onde a informação entra — e onde ela não pode entrar
 
-A correção central: três canais que o design antigo colapsava numa única
-variável.
+Um trade que carrega informação sobre o valor "verdadeiro" do ativo é o
+mecanismo central por trás de Glosten & Milgrom (1985): mesmo sem nenhum
+custo de processamento ou de inventário, o simples fato de que
+compradores informados só compram quando o valor verdadeiro é alto (e
+vice-versa) faz um market maker racional mover bid e ask depois de cada
+trade — ele está atualizando sua crença, não reagindo a posição. Nosso
+simulador tem um valor fundamental latente $F_t$ (um processo de
+jump-diffusion, nunca observado diretamente por ninguém) e um mid
+observado $M_t$ que só se move **permanentemente** quando um trade
+"revela" um pedaço da diferença entre eles.
 
-1. **Timing/clustering** — só o Hawkes. Nunca condicionado a informação.
-2. **Viés agregado de informação** — a única forma pela qual $F_t$ (o
-   fundamental latente, ainda um jump-diffusion) toca o motor: inclina
-   fracamente as *taxas* de MB vs. MS na direção de $\text{sign}(F_t-M_t)$,
-   com força proporcional à precisão média do regime. Nunca move preço
-   diretamente.
-3. **Impacto de preço** — 100% emergente da mecânica do LOB.
+A parte que importa para não repetir o erro mais comum de simuladores de
+microestrutura: separar **quando** um trade acontece de **quanto ele
+sabe**. Se as duas coisas vierem do mesmo mecanismo — um flag "informado"
+que determina simultaneamente a direção certa e o tamanho do impacto —
+qualquer coisa que o resto do livro "descubra" sobre essa relação é
+garantida por construção, não uma medição real. Aqui, elas vêm de
+processos diferentes:
 
-Precisão de sinal por ordem é um **contínuo** (Beta reescalada), não mais
-um flag binário — mais próximo do continuum original de Kyle do que de uma
-dicotomia informado/ruído. Tamanho de ordem escala com a precisão sorteada
-(`draw_order_size`) — o único canal causal precisão→impacto, via quanto
-volume a ordem consome de verdade. `mispricing_aligned` é **observado**
-pós-hoc `(lado da ordem) == sign(F_t - mid)` — não sorteado — substituindo
-o antigo "informado acerta com prob. `signal_precision`" como ground truth.
+1. **Quando**: só o Hawkes — nunca condicionado a informação. Rajadas de
+   atividade emergem da dinâmica do processo pontual.
+2. **Quanto sabe**: cada ordem a mercado carrega uma precisão de sinal
+   $p \in [0{,}5, 1{,}0]$ sorteada de uma distribuição Beta (um contínuo,
+   não um flag binário informado/ruído) — mais próximo do continuum
+   original de Kyle (1985) do que de uma dicotomia. Essa precisão entra no
+   sistema de duas formas, e só de duas: ela infla ou reduz o **tamanho**
+   da ordem (conviccão maior, ordem maior — o único canal causal entre
+   precisão e impacto, via quanto volume a ordem realmente consome do
+   book), e ela contribui a um viés fraco e agregado nas *taxas* de MB vs.
+   MS na direção de $\text{sign}(F_t - M_t)$ — nunca no preço diretamente.
 
-#### Achado: escalar a auto-excitação no regime tóxico piora o $\lambda$ medido
+O impacto de preço em si é 100% emergente: uma ordem grande anda mais
+níveis do book, produz mais impacto — a relação entre tamanho e impacto é
+uma **saída** do motor, não uma fórmula de entrada.
 
-Testamos primeiro um regime tóxico que também aumentava a auto-excitação
-do Hawkes (mais clustering) e os saltos do fundamental (mais nervoso). O
-$\lambda$ medido caiu, não subiu. Razão: auto-excitação é
-**direção-agnóstica** — uma rajada de MB pode começar por acaso e se
-autorreforçar, não necessariamente na direção informacionalmente correta;
-amplificá-la só acrescenta ruído direcional. Um fundamental mais nervoso
-faz o alvo que o mecanismo de tilt persegue se mover rápido demais para o
-tilt acompanhar, reduzindo `mispricing_aligned`. A calibração final do
-regime tóxico (`regimes.py::default_regimes`) usa **só** o canal de
-precisão de sinal (Beta(10,1), média ~0,95, vs. Beta(2,4), média ~0,67, do
-regime normal) e um tilt mais sensível — sem tocar excitação ou saltos do
-fundamental. Isso é reportado aqui como um achado real do processo de
-calibração, não escondido.
-
-## O mercado sintético gerado
+## Calibração e validação
 
 ```{python}
 from pathlib import Path
@@ -142,37 +151,51 @@ mean_aligned = sum(t.mispricing_aligned for t in simulation.trades) / n_trades
 
 print(f"dias simulados: {params.n_days}")
 print(f"trades totais: {n_trades} ({n_trades / params.n_days:.0f}/dia)")
-print(f"fracao bucket 'informado' (top-quartil): {n_informed / n_trades:.1%}")
+print(f"fracao bucket 'informado' (top-quartil de precisao): {n_informed / n_trades:.1%}")
 print(f"fracao em regime toxico: {n_toxic / n_trades:.1%}")
 print(f"spread medio cotado: {avg_spread_bps:.2f} bps")
 print(f"precisao media de sinal: {mean_precision:.3f}")
 print(f"taxa de alinhamento com mispricing: {mean_aligned:.1%}")
 ```
 
-O spread médio (~38 bps) é mais largo que o de uma blue-chip B3 real
-(~8bps seria o alvo antigo) — consequência honesta de deixar o spread
-emergir da mecânica do book em vez de mirar um valor por fórmula. É um
-número maior, mas **medido**, não escolhido.
-
-## O mercado no primeiro dia
+Alguns desses números merecem leitura, não só registro. O spread médio
+(~31 bps) é mais largo do que uma blue-chip B3 real (que teria algo perto
+de 8 bps) — consequência direta de deixar o spread emergir da força de
+reversão do book em vez de mirar um alvo por fórmula: o preço honesto de
+não circularidade é um número que sai um pouco pior que o "ideal". A
+precisão média de sinal (0,68) fica perto do meio da faixa `[0,5, 1,0]`
+porque o regime tóxico (onde a precisão média sobe para perto de 0,95) é
+raro (2,4% do fluxo) — a média geral fica dominada pelo regime normal. A
+taxa de alinhamento com o mispricing (61%) é a estatística mais
+informativa deste bloco: ela mede, *observando* (não sorteando) se o lado
+de cada ordem informada bateu com o sinal de $F_t - M_t$ naquele instante
+— 61% é bem acima de 50% (haveria zero informação) e bem abaixo de 100%
+(não é um oráculo) — exatamente o meio-termo realista que motiva a
+literatura de seleção adversa.
 
 ![Dia 0: mid, faixa bid-ask (regiões tóxicas sombreadas em vermelho) e tape de trades coloridos pelo bucket derivado de `signal_precision`.](figures/fase1_mid_e_tape.png)
 
-## Profundidade do book ao longo do dia
+O painel de cima mostra o mid caminhando com a faixa bid-ask acompanhando
+de perto — a força de reversão do spread mantendo a distância entre bid e
+ask razoavelmente estável, sem os saltos extremos que uma janela sem força
+de reversão produziria. O painel de baixo mostra o tape de trades: note
+que trades do bucket "informado" (vermelho) e "ruído" (azul) aparecem
+intercalados nos mesmos níveis de preço — como esperado, já que ambos
+executam contra o mesmo bid/ask vigente no instante em que chegam.
 
 ![Volume por nível de profundidade (0 = touch), lado ask (vermelho) e bid (azul), dia 0. As faixas mais escuras são rajadas de reposição de liquidez após um esgotamento — a assinatura visual da auto-excitação do Hawkes.](figures/fase1_heatmap_profundidade.png)
 
-## Precisão de sinal e regime
+![Distribuição de `signal_precision` por regime — um contínuo, não dois valores fixos.](figures/fase1_histograma_precisao.png)
 
-![Distribuição de `signal_precision` por regime — um contínuo, não mais dois valores fixos.](figures/fase1_histograma_precisao.png)
-
-![Esquerda: trades por regime. Direita: curva U-shape intradiária.](figures/fase1_regime_e_ushape.png)
+![Esquerda: trades por regime (o regime tóxico é raro por construção). Direita: curva U-shape intradiária que escala tanto a volatilidade do fundamental quanto as taxas de chegada de ordens — mais atividade perto da abertura e do fechamento, fato estilizado real de bolsas de ações.](figures/fase1_regime_e_ushape.png)
 
 ## Validação contra fatos estilizados reais
 
-Esta é a parte que o design antigo não tinha: validar contra regularidades
-empíricas **documentadas na literatura de mercados reais**, não contra as
-próprias fórmulas do gerador. Código em
+A pergunta que mais importa para julgar se este simulador tem alguma
+aderência à realidade não é "ele reproduz Kyle/Glosten-Milgrom?" (ele foi
+desenhado com essa lógica, então isso seria quase tautológico) — é "ele
+reproduz regularidades empíricas **documentadas em mercados reais** que
+ninguém pediu explicitamente?" Código em
 [`diagnostics/stylized_facts.py`](../src/mm_acoes/diagnostics/stylized_facts.py).
 
 ```{python}
@@ -193,36 +216,56 @@ print(f"R2 da regressao de concavidade: {r2:.2f}")
 
 ![Painel de fatos estilizados: (a) caudas gordas dos retornos vs. normal, (b) clustering de volatilidade (ACF de \|retorno\|), (c) memória do sinal de fluxo de ordens, (d) impacto vs. tamanho da ordem (lei da raiz quadrada).](figures/fase1_fatos_estilizados.png)
 
-Os quatro painéis confirmam, sem terem sido escritos à mão em nenhuma
-fórmula:
+Nenhum desses quatro resultados foi escrito à mão em nenhuma fórmula do
+simulador — todos emergem da interação entre o book e o processo de
+Hawkes:
 
-- **Caudas gordas** (kurtose excedente ≈ 5,7, bem acima de 0): saltos raros
-  do fundamental + rajadas de fluxo produzem retornos muito mais extremos
-  que uma normal com a mesma média/variância — Cont (2001).
-- **Clustering de volatilidade**: ACF de \|retorno\| positiva e decaindo
-  devagar ao longo de 20 lags — períodos de alta volatilidade tendem a ser
-  seguidos por mais alta volatilidade, emergindo da auto-excitação do
-  Hawkes aplicada à taxa de eventos, não de uma regra explícita de
-  "volatilidade agrupada".
-- **Memória do sinal de fluxo**: ACF do sinal comprador/vendedor
-  fortemente positiva em lags curtos, decaindo — o fato estilizado de
-  Lillo & Farmer (2004).
-- **Impacto côncavo**: inclinação log-log ≈ 0,39 (bem abaixo de 1) — a "lei
-  da raiz quadrada" do impacto de preço (Bouchaud et al., Almgren et al.
-  2005). $R^2$ baixo (~0,08) porque a relação é genuinamente ruidosa
-  trade-a-trade, não porque a concavidade não existe — a inclinação é
-  positiva e consistentemente abaixo de 1.
+- **Caudas gordas** (kurtose excedente ≈ 7,3, bem acima de 0 — uma normal
+  teria exatamente 0): saltos raros do fundamental somados a rajadas de
+  fluxo produzem retornos muito mais extremos do que uma distribuição
+  normal com a mesma média e variância previria. É o fato estilizado
+  documentado por Cont (2001) para praticamente qualquer ativo líquido.
+- **Clustering de volatilidade**: a autocorrelação de $|{\text{retorno}}|$
+  é positiva e decai devagar ao longo de 20 lags (janelas de 10s) — um
+  período de retornos grandes tende a ser seguido por mais retornos
+  grandes, não por retornos típicos. Isso emerge diretamente da
+  auto-excitação do Hawkes aplicada às taxas de evento — nenhuma regra
+  específica de "agrupe a volatilidade" foi escrita.
+- **Memória do sinal de fluxo**: a autocorrelação do sinal
+  comprador/vendedor é fortemente positiva em lags curtos — o fato
+  estilizado de Lillo & Farmer (2004), consequência da mesma
+  auto-excitação (MB gera mais MB) e da cross-excitação de reposição de
+  liquidez.
+- **Impacto côncavo** (inclinação log-log ≈ 0,34, bem abaixo de 1): a "lei
+  da raiz quadrada" do impacto de preço documentada por Bouchaud et al. e
+  Almgren et al. (2005) — dobrar o tamanho de uma ordem não dobra o
+  impacto, porque uma ordem maior anda por níveis de profundidade
+  crescente (mais liquidez disponível a distâncias maiores do touch). O
+  $R^2$ baixo (~0,07) reflete que a relação é genuinamente ruidosa
+  trade-a-trade (cada ordem enfrenta uma configuração diferente do book,
+  variação real que uma fórmula fixa nunca teria), não que a concavidade
+  seja um artefato frágil — o sinal da inclinação é consistente.
 
-## Conclusão da Fase 1
+## Uma prévia do motor de cotação
 
-O novo simulador troca uma "verdade" imposta por fórmula por comportamento
-que **emerge** de um livro de ofertas e um processo de pontos — e essa
-troca é verificável: os quatro fatos estilizados acima são propriedades
-que um gerador ingênuo (Poisson, sem book real) não produz, e que este
-motor produz sem terem sido pedidas diretamente. O preço de fazer isso
-direito é um spread mais largo que o "alvo" de uma fórmula antiga, e dois
-achados de calibração honestos (auto-excitação tóxica prejudica o
-$\lambda$; a força de reversão do spread não é opcional). A Fase 2 começa
-a testar se dá para recuperar, só a partir de preço e mid observados,
-informação que o simulador guarda como verdade mas que um observador de
-mercado real nunca vê diretamente.
+Para deixar claro desde já o que os próximos capítulos estão construindo,
+eis o motor de Avellaneda-Stoikov cotando o dia 0 com parâmetros
+**arbitrários** (não calibrados em nada ainda — isso vem no Capítulo 5):
+
+```{python}
+from mm_acoes.strategy.avellaneda_stoikov import ASParams, as_quotes
+
+naive = ASParams(sigma=0.6, gamma=0.005, k=65.0, A=1000.0, T=1.0)
+day0_quotes = [q for q in simulation.quotes if q.day == 0][:5]
+for q in day0_quotes:
+    tau = q.timestamp / params.seconds_per_day
+    bid, ask = as_quotes(q.mid, q=0, params=naive, t=tau)
+    print(f"t={q.timestamp:7.1f}  mid_mercado={q.mid:.2f}  bid_motor={bid:.3f}  ask_motor={ask:.3f}")
+```
+
+Com inventário zero e um chute a priori de parâmetros, o motor já cota um
+bid e um ask em torno do mid observado. O que falta — e é o assunto do
+resto do livro — é saber se $\sigma=0{,}6$, $k=65$ e $A=1000$ são boas
+estimativas, ou só um palpite. Os Capítulos 2 a 4 respondem perguntas
+sobre o mercado que, no Capítulo 5, alimentam esse mesmo motor com números
+medidos em vez de assumidos.

@@ -7,7 +7,7 @@ from mm_acoes.pricing.kyle_lambda import bucket_by_time, estimate_kyle_lambda, e
 
 
 def _quote(ts, mid, regime="normal"):
-    return Quote(timestamp=ts, day=0, bid=mid - 0.05, ask=mid + 0.05, mid=mid, regime=regime)
+    return Quote(timestamp=ts, publish_timestamp=ts, day=0, bid=mid - 0.05, ask=mid + 0.05, mid=mid, regime=regime)
 
 
 def _trade(ts, side, size=100.0, regime="normal"):

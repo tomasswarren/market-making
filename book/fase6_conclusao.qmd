@@ -1,120 +1,112 @@
-# Fase 6 — Conclusão {#sec-fase6}
+# Síntese {#sec-fase6}
 
-## O que este projeto de fato mostrou
+## O que este livro mediu
 
-Este livro passou por duas versões do simulador. A primeira (Poisson
-puro, `signal_precision` como flag direto que também determinava o
-impacto de preço por fórmula) foi identificada, numa revisão, como
-circular: "descobrir" que $\lambda$ de Kyle é positivo e maior em regime
-tóxico não provava nada além de que a fórmula copiada para dentro do
-gerador tinha sido copiada corretamente. A segunda versão — a que gerou
-os números deste livro — substitui isso por um livro de ofertas real (10
-níveis) mais um motor de Hawkes multivariado, separando timing/clustering
-(Hawkes, nunca condicionado a informação), viés agregado de informação
-(um tilt fraco nas taxas de chegada) e impacto de preço (100% emergente da
-mecânica do book). Voltando à ressalva de circularidade do Prefácio: isso
-não elimina toda circularidade possível (o simulador continua sendo um
-modelo de mercado escrito por alguém que leu a mesma literatura), mas
-nenhuma das quantidades medidas nas Fases 2–5 é mais determinada por uma
-fórmula equivalente à que a estimará depois. Sob essa luz, o resultado de
-cada fase é:
+O Prefácio propôs um motor de cotação com três insumos e prometeu estimar
+dois deles a partir de dados, aprendendo três resultados clássicos de
+microestrutura no processo. Reunindo os números:
 
-- **Fase 2 (Lee-Ready)**: erro global de 2,51% — baixo frente a dado real
-  (10–30%), mas não mais o quase-zero da primeira versão. O achado mais
-  contraintuitivo: o regime tóxico erra **menos** (1,41%), não mais, porque
-  o spread mais largo lá reduz a ambiguidade perto do mid.
-- **Fase 3 ($\lambda$ de Kyle)**: sinal correto em ambos os regimes, mas
-  magnitude modesta (~1,09x maior no tóxico, não ~43x como a primeira
-  versão — que tinha o efeito garantido por construção). Com amostra
-  suficiente por regime (357 janelas tóxicas, contra ~60 na primeira
-  versão), o erro do Lee-Ready **não** distorce a estimativa — uma
-  descoberta tranquilizadora sobre robustez estatística, condicionada
-  explicitamente a "amostra suficiente por regime", não incondicional.
-- **Fase 4 (decomposição de spread)**: o regime tóxico tem spread ~3,8x
-  mais largo e impacto ~1,45x maior — mas o spread mais largo compensa
-  com folga: o dealer passivo (a média do mercado) sai à frente em regime
-  tóxico, não atrás. Isso é diferente do que a intuição "seleção adversa
-  sempre machuca" sugeriria, e diferente do achado mais dramático (spread
-  não compensa) que a primeira versão relatava.
-- **Fase 5 (backtest calibrado)**: calibrar $\sigma$, $A$, $k$ dos dados
-  vira o motor de uma perda grande ($-405$ mil) para um lucro modesto
-  ($+11$ mil), vencendo em 20/20 dias — não um ajuste incremental. A causa
-  dominante é o naive errar $A$ (intensidade de chegada de ordens) por uma
-  ordem de magnitude, cotando para um mercado ~10x mais devagar do que o
-  real.
+- **Classificação de fluxo** (Capítulo 2): o Lee-Ready recupera o rótulo
+  verdadeiro em 99,16% dos casos, com o erro concentrado exatamente onde a
+  teoria prevê (trades perto do mid) e crescendo de forma previsível e
+  monotônica com a defasagem de disseminação de quotes (de 0,84% a 5,85%
+  conforme a latência artificial sobe de 0 para 10 segundos) — a
+  assinatura de que o algoritmo está capturando um mecanismo real, não um
+  artefato do ambiente.
+- **$\lambda$ de Kyle e $\sigma$** (Capítulo 3): $\lambda$ é positivo e
+  significativo em ambos os regimes, ~1,08x maior no tóxico — um efeito
+  real, mas modesto, robusto ao (pequeno) erro de classificação do
+  Lee-Ready desde que a amostra por regime seja grande o suficiente. O
+  $\sigma$ estimado aqui (~0,66) alimentou diretamente o motor de
+  cotação do Capítulo 5.
+- **Decomposição de spread** (Capítulo 4): o regime tóxico tem spread
+  ~4,5x mais largo e seleção adversa ~1,4x maior que o normal — mas o
+  alargamento do spread compensa com folga: o dealer passivo (médio) sai
+  à frente, não atrás, mesmo no regime tóxico. Por tipo de trader
+  (informado vs. ruído), o mesmo padrão qualitativo aparece, mas discreto.
+- **O motor completo** (Capítulo 5): calibrar $A$ e $k$ contra os dados
+  observados — a intensidade e a sensibilidade de chegada de ordens —
+  vira o motor de uma perda estruturalmente consistente
+  ($-\text{R}\$443.780$ em 20 dias, Sharpe -260,9) para um lucro modesto e
+  estável ($+\text{R}\$26.107$, Sharpe +26,3), vencendo em 20 de 20 dias.
+  A causa dominante é o chute naive errar $A$ por uma ordem de magnitude,
+  não um ajuste fino de $\sigma$ ou $k$.
 
-## O padrão que emerge: efeitos reais, magnitudes honestas
+## Sobre validar um simulador com seu próprio simulador
 
-Comparar as duas versões deste projeto é, em si, o argumento mais forte a
-favor da reconstrução. A primeira versão tinha números mais dramáticos
-(43x, spread virando negativo) precisamente porque esses números eram
-consequência direta de fórmulas escritas para produzi-los. A segunda tem
-números mais modestos, às vezes na direção oposta do que a intuição
-sugeriria (Lee-Ready erra menos em regime tóxico; o dealer passivo sai à
-frente, não atrás) — porque agora eles emergem de um livro de ofertas e um
-processo de pontos que não foram desenhados para confirmar nenhuma
-conclusão específica. Um simulador "bom demais" para confirmar a teoria é
-um sinal de alerta, não de sucesso.
+O Prefácio nomeou uma tensão que vale retomar agora que os números estão
+na mesa: como o simulador é construído com lógica de Kyle e
+Glosten-Milgrom, os resultados acima não são um teste independente dessas
+teorias — são um teste de se os **estimadores** (Lee-Ready, a regressão
+de $\lambda$, a decomposição de spread) recuperam corretamente relações
+que existem no ambiente por construção. Isso é, ainda assim, um exercício
+com valor real: nada garantia que o Lee-Ready acertaria 99% (ele poderia
+ter saído muito pior, ou os erros poderiam ter se concentrado de um jeito
+que distorcesse sistematicamente $\lambda$); nada garantia que calibrar
+$A$ e $k$ produziria uma melhora de ordens de magnitude em vez de uma
+melhora marginal; nada garantia que o dealer passivo sairia à frente no
+regime tóxico. Esses números emergiram da mecânica de um livro de ofertas
+e de um processo de pontos — puderam, em princípio, sair errados, no
+sinal oposto, ou estatisticamente instáveis. Um simulador que
+"confirmasse" a teoria com precisão perfeita seria motivo de desconfiança,
+não de confiança.
 
-## Limitações gerais
-
-Além da circularidade residual já discutida, vale nomear explicitamente:
+## Limitações
 
 - **Escala calibrada, não validada**: taxas base do Hawkes, profundidade
-  típica do book, distribuições de precisão de sinal foram escolhidas
-  dentro de faixas plausíveis e ajustadas para dar amostra estatística
-  suficiente (ver Fase 3), mas não foram calibradas contra nenhuma série
-  real de B3 — são "plausíveis e mensuráveis", não "corretas".
-- **Spread mais largo que uma blue-chip real** (~38 bps médio, vs. ~8bps
-  que seria plausível): consequência de deixar o spread emergir da
-  mecânica do book (com uma força de reversão calibrada para estabilidade,
-  não para atingir um alvo) em vez de mirar um valor por fórmula — um
-  preço honesto pago pela não-circularidade.
+  típica do book, distribuições de precisão de sinal e magnitudes de
+  liquidez oculta foram escolhidas dentro de faixas plausíveis e ajustadas
+  para dar amostra estatística suficiente por regime — não calibradas
+  contra nenhuma série real de B3.
+- **Spread mais largo que uma blue-chip real** (~31 bps médio, vs. ~8bps
+  plausível): consequência de deixar o spread emergir da mecânica do book
+  com uma força de reversão calibrada para estabilidade, não para atingir
+  um alvo — o preço de não impor um valor por fórmula.
 - **Profundidade além de 10 níveis não é rastreada**: um nível
-  recém-revelado é semeado por uma profundidade "típica" (decaindo com a
-  distância do touch), não por uma história real de ordens naquele nível.
+  recém-revelado é semeado por uma profundidade "típica", não por uma
+  história real de ordens naquele nível.
 - **Sem prioridade de tempo dentro de um nível**: volume agregado por
-  nível (convenção *queue-reactive*), sem identidade de ordem individual —
-  um preenchimento não sabe "de quem" era a fila.
-- **Preenchimento determinístico no backtest**: o motor AS/GLFT é
+  nível, sem identidade de ordem individual.
+- **Preenchimento determinístico no backtest**: o motor de cotação é
   preenchido sempre que um trade do simulador cruza sua cotação, sem
-  simular fila/prioridade dentro do mesmo nível de preço.
-- **Sinais de excitação do Hawkes são plausíveis, não calibrados**: a
-  matriz $\alpha$ segue o consenso qualitativo da literatura (auto-excitação
-  forte, cross-excitação de reposição de liquidez), mas as magnitudes
-  exatas não foram ajustadas contra dado real de LOB.
+  simular fila de prioridade dentro do mesmo nível de preço.
+- **$\gamma$ permanece assumido**: não é identificável a partir de dado de
+  mercado de terceiros — exigiria observar as escolhas de risco do
+  próprio dealer.
+- **Sem leilão de abertura/fechamento**: a sessão inteira é tratada como
+  continuous double auction; a curva U-shape intradiária é assumida, não
+  emergente de um mecanismo de leilão.
+- **Sem agentes de mercado heterogêneos com estratégia própria**: o motor
+  gera ordens a partir de precisão de sinal contínua e processos de
+  Hawkes, não de agentes individuais (um market maker passivo competidor,
+  um arbitrador estatístico) com objetivos e restrições próprios.
+
+As duas últimas ficam documentadas como próximos passos no capítulo de
+[Cronologia](cronologia.qmd), com a justificativa de por que não entraram
+nesta versão.
 
 ## O que mudaria com dado real de B3
 
-O projeto-irmão de opções (`mm_options`) tem um precedente direto de como
-fazer essa migração: seu capítulo `fase6_dado_pago_equities.qmd` usa
-`yfinance` como um estágio intermediário antes de dado pago, e documenta
-explicitamente que dado gratuito/snapshot não tem profundidade suficiente
-para calibrar intensidade de chegada de ordens corretamente — uma
-limitação parecida com a que este livro carrega hoje (magnitudes de
-excitação plausíveis, não calibradas).
-
-Migrar este projeto para dado real de B3 (via MetaTrader5 com ticks, ou
-CedroTech/ProfitDLL para book L2 completo) resolveria isso de um jeito
-genuíno: a matriz de excitação do Hawkes poderia ser estimada por máxima
-verossimilhança sobre um histórico real de eventos de book (métodos
-padrão da literatura de Hawkes, ver Bacry et al. 2015), a distribuição de
-precisão de sinal deixaria de ser um parâmetro de design e passaria a ser
-algo a *inferir* indiretamente, e a Fase 2 ganharia um teste genuíno — não
-haveria mais ground truth, então a taxa de erro do Lee-Ready passaria a
-ser desconhecida e precisaria ser inferida indiretamente (por exemplo,
-comparando classificações de diferentes algoritmos entre si).
+Migrar este projeto para dado real (via MetaTrader5 com ticks, ou
+CedroTech/ProfitDLL para book L2 completo) resolveria a limitação mais
+importante de forma genuína: a matriz de excitação do Hawkes poderia ser
+estimada por máxima verossimilhança sobre um histórico real de eventos de
+book (métodos padrão da literatura, ver Bacry et al. 2015) em vez de
+seguir só o sinal qualitativo da literatura; a distribuição de precisão de
+sinal deixaria de ser um parâmetro de design; e o Capítulo 2 ganharia um
+teste genuíno — sem ground truth, a taxa de erro do Lee-Ready passaria a
+ser desconhecida e precisaria ser inferida indiretamente.
 
 ## Referência final
 
-Todo o código deste livro está em [`src/mm_acoes/`](../src/mm_acoes/)
-— com destaque para o motor gerador em
+Todo o código deste livro está em [`src/mm_acoes/`](../src/mm_acoes/) —
+destaque para o motor gerador em
 [`data/lob.py`](../src/mm_acoes/data/lob.py),
 [`data/hawkes.py`](../src/mm_acoes/data/hawkes.py) e
 [`data/simulator.py`](../src/mm_acoes/data/simulator.py), e a validação
 externa em
 [`diagnostics/stylized_facts.py`](../src/mm_acoes/diagnostics/stylized_facts.py)
 — os scripts que geraram cada figura e número em
-[`scripts/`](../scripts/), e a suíte de testes que valida cada peça
-(incluindo os testes de sanidade do próprio simulador e da estabilidade do
-processo de Hawkes) em [`tests/`](../tests/).
+[`scripts/`](../scripts/), e a suíte de testes que valida cada peça em
+[`tests/`](../tests/). O capítulo de [Cronologia](cronologia.qmd) conta
+como esse código chegou a este estado.
