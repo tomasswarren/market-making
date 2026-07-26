@@ -1,0 +1,99 @@
+# Fase 4 — Decomposição do spread {#sec-fase4}
+
+**Pergunta**: do spread que um dealer cobra, quanto ele efetivamente
+embolsa e quanto perde para seleção adversa? Passo 3 do projeto. Código em
+[`spread_decomposition.py`](../src/mm_acoes/pricing/spread_decomposition.py).
+
+## Metodologia
+
+Convenção padrão de microestrutura empírica (Hasbrouck), já derivada na
+@sec-fase0:
+
+$$
+\underbrace{2D(P_{\text{trade}} - M_t)}_{\text{effective spread}} = \underbrace{2D(P_{\text{trade}} - M_{t+h})}_{\text{realized spread}} + \underbrace{2D(M_{t+h}-M_t)}_{\text{price impact}}
+$$
+
+com $D=+1$ para compra, $-1$ para venda, e horizonte $h=30$s. Uma sutileza
+de implementação importa aqui: $M_t$ (o mid "agora") é lido de
+`trade.mid_before`, gravado pelo próprio simulador no instante do trade —
+**não** de uma nova busca no histórico de quotes por timestamp. A razão: um
+trade informado causa uma nova quote gravada no *mesmo* instante (o mid já
+deslocado por ele); buscar `quotes` por esse timestamp pegaria o mid
+**depois** do próprio trade, contaminando o cálculo com o impacto que o
+trade mesmo causou.
+
+```{python}
+from pathlib import Path
+from mm_acoes.data.persistence import load_simulation
+from mm_acoes.pricing.spread_decomposition import decompose_by_group, decompose_spread
+
+simulation = load_simulation(Path("../data/raw/sim_default"))
+trades, quotes = simulation.trades, simulation.quotes
+
+overall = decompose_spread(trades, quotes, horizon_seconds=30.0)
+print(f"geral: effective={overall.mean_effective_spread:.5f}  realized={overall.mean_realized_spread:.5f}  "
+      f"impact={overall.mean_price_impact:.5f}  n={overall.n_trades}")
+
+by_regime = decompose_by_group(trades, quotes, 30.0, [t.regime for t in trades])
+for regime, dec in by_regime.items():
+    print(f"regime={regime}: effective={dec.mean_effective_spread:.5f}  realized={dec.mean_realized_spread:.5f}  "
+          f"impact={dec.mean_price_impact:.5f}  n={dec.n_trades}")
+
+by_trader_type = decompose_by_group(trades, quotes, 30.0, [t.trader_type for t in trades])
+for tt, dec in by_trader_type.items():
+    print(f"trader_type={tt}: effective={dec.mean_effective_spread:.5f}  realized={dec.mean_realized_spread:.5f}  "
+          f"impact={dec.mean_price_impact:.5f}  n={dec.n_trades}")
+```
+
+## Por regime
+
+![Decomposição do spread efetivo em realized spread (o dealer guarda) e price impact (seleção adversa), por regime.](figures/fase4_decomposicao_regime.png)
+
+#### Achado: no regime tóxico, o dealer perde dinheiro mesmo depois de cobrar o spread
+
+No regime `normal`, o resultado é o esperado e tranquilizador: effective
+$\approx$ realized ($0{,}02404$ vs. $0{,}02290$), com price impact quase
+nulo ($0{,}00114$) — o dealer fica com quase todo o spread que cobra. No
+regime `toxic`, o quadro se inverte de forma dramática: o price impact
+médio ($0{,}05092$) **excede** o effective spread cobrado ($0{,}04441$),
+fazendo o realized spread ficar **negativo** ($-0{,}00651$). Em outras
+palavras: mesmo cotando um spread mais largo no regime tóxico (a resposta
+"óbvia" à toxicidade), o dealer, em média, perde dinheiro em cada trade
+nesse regime — o alargamento do spread não foi suficiente para compensar a
+seleção adversa. Este é o fenômeno clássico de Ho-Stoll/Glosten-Milgrom em
+sua forma mais crua: existe um nível de toxicidade de fluxo em que
+simplesmente alargar o spread não basta, e um dealer racional precisaria
+recuar de cotar (ou recuar o tamanho) em vez de só alargar. A Fase 5 volta
+a esse ponto ao interpretar o P&L do backtest.
+
+## Por tipo de trader
+
+![Decomposição do spread efetivo por tipo de trader.](figures/fase4_decomposicao_trader_type.png)
+
+Aqui o resultado confirma exatamente o mecanismo de Glosten-Milgrom: trades
+**informados** carregam price impact bem maior ($0{,}00521$) que trades de
+**ruído** (praticamente zero, $-0{,}00003$), e o dealer guarda uma fração
+maior do spread em trades de ruído (realized $0{,}02415$) do que em trades
+informados (realized $0{,}01910$) — o lucro do dealer vem
+desproporcionalmente do fluxo não informado, exatamente como a teoria
+prevê.
+
+## A ressalva de Ho-Stoll não resolvida aqui
+
+A decomposição de Ho-Stoll tem **três** componentes (processamento,
+inventário, seleção adversa), mas essa metodologia só separa **duas**
+empiricamente a partir de dado de fluxo (realized spread e price impact).
+Isolar o custo de inventário especificamente exigiria observar o caminho
+do inventário do *próprio dealer* — que só existe a partir da Fase 5
+(backtest), quando um dealer de verdade (o motor AS/GLFT) começa a cotar e
+acumular posição. Até lá, "realized spread" mistura processamento e
+inventário sem distingui-los.
+
+## Conclusão da Fase 4
+
+A decomposição recupera exatamente o padrão que a teoria de Glosten-Milgrom
+prevê — seleção adversa concentrada em fluxo informado e em regime tóxico
+— e revela, no regime tóxico, um resultado mais forte do que apenas
+"spread mais largo": o dealer passivo perde dinheiro líquido ali, mesmo
+cotando mais largo. A Fase 5 testa se um motor de cotação que reage ao
+inventário (Avellaneda-Stoikov) consegue fazer melhor que isso.

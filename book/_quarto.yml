@@ -1,0 +1,32 @@
+project:
+  type: book
+
+book:
+  title: "Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov"
+  subtitle: "O caso puro de risco unidimensional, com mercado 100% sintético calibrado a stylized facts de blue-chips B3"
+  author: "Tomas"
+  date: last-modified
+  chapters:
+    - index.qmd
+    - fase0_teoria.qmd
+    - fase1_simulador.qmd
+    - fase2_lee_ready.qmd
+    - fase3_kyle_lambda.qmd
+    - fase4_decomposicao_spread.qmd
+    - fase5_backtest_calibrado.qmd
+    - fase6_conclusao.qmd
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    number-sections: true
+    code-fold: false
+    fig-width: 7
+    fig-height: 5
+
+execute:
+  freeze: auto
+  echo: true
+
+jupyter: python3

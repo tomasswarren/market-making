@@ -1,0 +1,95 @@
+# Fase 3 — Estimando o $\lambda$ de Kyle {#sec-fase3}
+
+**Pergunta**: o quanto o preço se move por unidade de fluxo assinado, e
+esse impacto é maior quando o fluxo é mais "tóxico" (regime informado)?
+Passo 2 do projeto. Código em
+[`kyle_lambda.py`](../src/mm_acoes/pricing/kyle_lambda.py).
+
+## Metodologia
+
+Agregamos trades em janelas de tempo fixas (60s) e regredimos a variação do
+mid na janela contra o fluxo assinado acumulado na mesma janela (@sec-fase0):
+
+$$
+\Delta P_t = \lambda \cdot (\text{fluxo assinado})_t + \varepsilon_t
+$$
+
+via OLS sem intercepto. Rodamos essa regressão separadamente para janelas
+cujo regime majoritário é `normal` vs. `toxic` — e, importante, **duas
+vezes**: uma usando o rótulo de agressor **verdadeiro** (ground truth do
+simulador) e outra usando o rótulo **predito pelo Lee-Ready** da Fase 2.
+
+```{python}
+from pathlib import Path
+from mm_acoes.data.persistence import load_simulation
+from mm_acoes.data.trade_classification import classify_lee_ready
+from mm_acoes.pricing.kyle_lambda import bucket_by_time, estimate_lambda_by_regime
+
+simulation = load_simulation(Path("../data/raw/sim_default"))
+trades, quotes = simulation.trades, simulation.quotes
+
+buckets_gt = bucket_by_time(trades, quotes, window_seconds=60.0)
+lambdas_gt = estimate_lambda_by_regime(trades, quotes, window_seconds=60.0)
+
+lee_ready_labels = classify_lee_ready(trades, quotes)
+lambdas_lr = estimate_lambda_by_regime(trades, quotes, window_seconds=60.0, labels=lee_ready_labels)
+
+for regime, res in lambdas_gt.items():
+    print(f"[ground truth] {regime}: lambda={res.lambda_hat:.6f}  t={res.t_stat:.2f}  R2={res.r_squared:.3f}  n={res.n_obs}")
+for regime, res in lambdas_lr.items():
+    print(f"[lee-ready]    {regime}: lambda={res.lambda_hat:.6f}  t={res.t_stat:.2f}  R2={res.r_squared:.3f}  n={res.n_obs}")
+```
+
+## Preço vs. fluxo, por regime
+
+![Dispersão: variação do mid por janela vs. fluxo assinado, colorido por regime.](figures/fase3_dispersao_preco_fluxo.png)
+
+## $\lambda$ por regime: ground truth vs. Lee-Ready
+
+![Lambda estimado por regime, comparando rótulo verdadeiro contra rótulo predito.](figures/fase3_lambda_por_regime.png)
+
+## Resultado 1: o sinal e a magnitude batem com a teoria (usando ground truth)
+
+Com o rótulo verdadeiro, $\hat\lambda$ é positivo em ambos os regimes (como
+a teoria exige) e **~43x maior no regime tóxico** ($\hat\lambda_{toxico}
+\approx 2{,}49\times10^{-4}$ vs. $\hat\lambda_{normal}\approx
+6\times10^{-6}$), com $t=8{,}51$ no regime tóxico apesar da amostra pequena
+($n=61$ janelas, já que o regime tóxico é raro por construção — ver
+Fase 1). Isso é exatamente o que o mecanismo de impacto do simulador
+implica por construção (Fase 1: impacto permanente por trade cresce com a
+informatividade e a intensidade do regime) — lembrando a ressalva de
+circularidade do Prefácio: isto valida que o **estimador** recupera
+corretamente essa relação embutida, não que a teoria "passou no teste" de
+forma independente.
+
+#### Achado: o erro do Lee-Ready, mesmo pequeno, inverte o sinal de $\lambda$ no regime tóxico
+
+Esta é a descoberta mais importante do capítulo. Substituindo o rótulo
+verdadeiro pelo rótulo predito pelo Lee-Ready, $\hat\lambda_{toxico}$
+**muda de sinal**: de $+2{,}49\times10^{-4}$ para $-2{,}29\times10^{-4}$
+($t=-10{,}28$) — um resultado que, tomado ao pé da letra, diria que fluxo
+comprador tóxico *reduz* o preço, o oposto do que qualquer teoria de
+microestrutura prevê. O regime `normal` não muda de sinal (o $\hat\lambda$
+mal se altera: $6\times10^{-6}$ nos dois casos), porque a amostra é grande
+($n=15413$) e a taxa de erro do Lee-Ready nesse regime é, na prática, zero
+(Fase 2).
+
+A causa raiz: a Fase 2 mostrou que a taxa de erro do Lee-Ready no regime
+tóxico é pequena em termos absolutos (0,60%), mas o regime tóxico também
+tem **poucas observações** por construção (raro, ~1% do fluxo). Com uma
+amostra pequena, um punhado de trades mal classificados é suficiente para
+contaminar — e neste caso inverter — o sinal da regressão. Isso é uma
+lição geral de microestrutura empírica, não uma peculiaridade deste
+simulador: **erro de classificação de trade não se propaga de forma
+uniforme** — ele afeta desproporcionalmente exatamente os regimes raros e
+de alta informação que mais interessam ao analista, porque é ali que o
+tamanho de amostra é mais frágil.
+
+## Conclusão da Fase 3
+
+O estimador de $\lambda$ funciona corretamente quando alimentado com
+rótulos corretos — recupera sinal e magnitude relativa consistentes com o
+mecanismo do simulador. Mas o experimento com rótulos Lee-Ready mostra que
+essa conclusão é frágil a erro de classificação de fluxo, especialmente no
+regime que mais importa. A Fase 4 usa o rótulo verdadeiro para decompor o
+spread e revisita esse mesmo regime tóxico sob outra lente.

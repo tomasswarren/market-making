@@ -1,0 +1,82 @@
+# Fase 6 — Conclusão {#sec-fase6}
+
+## O que este projeto de fato mostrou
+
+Voltando à ressalva de circularidade do Prefácio: como o simulador
+(@sec-fase1) é construído com lógica estilo Kyle/Glosten-Milgrom, este
+projeto não é um teste independente da teoria — é um teste dos
+**estimadores** empíricos que a literatura de microestrutura usa para
+medir essa teoria no mundo real. Sob essa luz, o resultado de cada fase é:
+
+- **Fase 2 (Lee-Ready)**: o algoritmo recupera o rótulo verdadeiro quase
+  perfeitamente (0,41% de erro global) — mas isso é uma consequência da
+  ausência de *reporting lag* no simulador, não uma prova de que o
+  algoritmo é infalível. O experimento de sensibilidade a `lag_seconds`
+  confirma o mecanismo: defasagem entre trade e quote, não a lógica do
+  algoritmo, é o que degrada o Lee-Ready no mundo real.
+- **Fase 3 ($\lambda$ de Kyle)**: o estimador recupera corretamente sinal e
+  magnitude relativa (regime tóxico ~43x maior) quando alimentado com
+  rótulos corretos. Mas o achado mais importante do livro inteiro está
+  aqui: **erro de classificação de trade, mesmo pequeno em termos
+  absolutos, pode inverter o sinal da estimativa** no regime raro e de
+  maior interesse — porque é ali que o tamanho de amostra é mais frágil.
+  Isso é uma lição sobre robustez estatística que dado real jamais
+  ensinaria com esta clareza, porque dado real não tem ground truth para
+  comparar.
+- **Fase 4 (decomposição de spread)**: confirma o mecanismo de
+  Glosten-Milgrom (seleção adversa concentrada em fluxo informado) e revela
+  algo mais forte: no regime tóxico, o realized spread fica **negativo** —
+  alargar a cotação não bastou para compensar a seleção adversa.
+- **Fase 5 (backtest calibrado)**: calibrar $\sigma$, $A$, $k$ dos dados
+  produz uma melhora grande e robusta de P&L (~80% de redução do
+  prejuízo, vitória em 29/30 dias) — mas não torna a estratégia lucrativa.
+  A causa provável, ligando de volta à Fase 4: o motor AS/GLFT clássico não
+  tem uma defesa explícita contra rajadas de fluxo tóxico, só o mecanismo
+  de inventário.
+
+## Limitações gerais
+
+Além da circularidade já discutida, vale nomear explicitamente:
+
+- **Escala calibrada, não validada**: tick, spread-alvo, vol diária e
+  cadência de eventos tóxicos foram escolhidos dentro de faixas plausíveis
+  para uma blue-chip B3, mas não foram calibrados contra nenhuma série real
+  — são "razoáveis", não "corretos".
+- **Book de ofertas simplificado**: agressores sempre cruzam exatamente o
+  bid/ask vigente; não há profundidade, fila de prioridade de tempo, nem
+  ordens limitadas a múltiplas distâncias do mid. Isso afeta diretamente a
+  calibração de $k$ na Fase 5 (a curva de intensidade de chegada é uma
+  proxy, não uma curva real de profundidade).
+- **Preenchimento determinístico no backtest**: o motor AS/GLFT é
+  preenchido sempre que um trade do simulador cruza sua cotação, sem
+  simular fila/prioridade dentro do mesmo nível de preço.
+- **Custo de inventário de Ho-Stoll não isolado** antes da Fase 5: só a
+  partir do backtest existe um dealer com posição própria para medir esse
+  componente separadamente de seleção adversa.
+
+## O que mudaria com dado real de B3
+
+O projeto-irmão de opções (`mm_options`) tem um precedente direto de como
+fazer essa migração: seu capítulo `fase6_dado_pago_equities.qmd` usa
+`yfinance` como um estágio intermediário antes de dado pago, e documenta
+explicitamente que dado gratuito/snapshot não tem profundidade suficiente
+para calibrar intensidade de chegada de ordens corretamente — exatamente a
+mesma limitação que este livro encontrou de forma diferente (via
+simplificação do simulador, não via limitação de fonte de dados).
+
+Migrar este projeto para dado real de B3 (via MetaTrader5 com ticks, ou
+CedroTech/ProfitDLL para book L2 completo) resolveria a Fase 2 de um jeito
+genuíno — não haveria mais ground truth, então a taxa de erro do Lee-Ready
+passaria a ser desconhecida e precisaria ser inferida indiretamente (por
+exemplo, comparando classificações de diferentes algoritmos entre si). A
+Fase 3 ganharia variação de regime genuína (Copom, resultados trimestrais
+reais, não um evento agendado artificialmente) e a Fase 5 ganharia uma
+curva de intensidade de chegada real, com profundidade de livro
+verdadeira — resolvendo a maior fraqueza metodológica identificada aqui.
+
+## Referência final
+
+Todo o código deste livro está em [`src/mm_acoes/`](../src/mm_acoes/), os
+scripts que geraram cada figura e número em [`scripts/`](../scripts/), e a
+suite de testes que valida cada peça (incluindo os testes de sanidade do
+próprio simulador) em [`tests/`](../tests/).

@@ -1,0 +1,119 @@
+# Fase 5 — Backtest do motor AS/GLFT: naive vs. calibrado {#sec-fase5}
+
+**Pergunta**: alimentar o motor de Avellaneda-Stoikov/GLFT com $\sigma$, $A$
+e $k$ **estimados** dos dados (Fases 2–4) muda o P&L, comparado a assumir
+esses parâmetros a priori? Passo 4, o último, do projeto. Código em
+[`avellaneda_stoikov.py`](../src/mm_acoes/strategy/avellaneda_stoikov.py),
+[`calibration.py`](../src/mm_acoes/strategy/calibration.py) e
+[`backtest/`](../src/mm_acoes/backtest/).
+
+## Calibração
+
+$\sigma$ vem da vol diária equivalente do mid realizado, na mesma janela de
+60s usada na Fase 3. $A$ e $k$ vêm de uma regressão log-linear
+$\ln(\text{taxa}) = \ln(A) - k\cdot\delta$ sobre uma curva empírica
+(distância do mid execuda, taxa de chegada) construída do histórico de
+trades — uma proxy, não uma curva real de profundidade de livro (o
+simulador não modela ordens a várias distâncias do mid; ver ressalva no
+código). $\gamma$ **continua assumido**, não calibrado: não é identificável
+só a partir do fluxo de mercado observado, exigiria observar as escolhas de
+risco do próprio dealer.
+
+```{python}
+from pathlib import Path
+from mm_acoes.data.persistence import load_simulation
+from mm_acoes.strategy.avellaneda_stoikov import ASParams
+from mm_acoes.strategy.calibration import calibrate_as_params
+
+simulation = load_simulation(Path("../data/raw/sim_default"))
+# "chute" a priori, nao calibrado -- sigma = s0*vol-alvo (2%), k e A ordens
+# de grandeza plausiveis escolhidas sem olhar o resultado do backtest (mesmos
+# valores usados por scripts/_common.py:build_naive_as_params)
+naive = ASParams(sigma=30.0 * 0.02, gamma=0.005, k=65.0, A=1000.0, T=1.0)
+
+result = calibrate_as_params(simulation, naive, gamma=naive.gamma, window_seconds=60.0)
+print("naive:     ", naive)
+print("calibrado: ", result.calibrated)
+print("fallback de k usado:", result.k_fallback_used)
+```
+
+#### Achado: o mid observado é muito menos volátil que o fundamental nominal
+
+$\hat\sigma_{\text{calibrado}} \approx 0{,}13$ fica bem abaixo do
+$\sigma_{\text{naive}}=0{,}60$ (que é só $s_0 \times$ vol-alvo de 2% —
+a estimativa "óbvia" que qualquer analista faria de cabeça). A razão não é
+erro de calibração: é o próprio mecanismo do simulador (@sec-fase1). A vol
+diária de 2% governa o processo **fundamental** $F_t$, que ninguém
+observa. O **mid observado** $M_t$ só se move quando um trade informado
+"revela" um pedaço dessa informação — e só ~29% do fluxo é informado, com
+sinal ruidoso (`signal_precision` bem acima de 0,5 mas longe de 1). O
+resultado é uma versão numérica direta da intuição de Glosten-Milgrom
+(@sec-fase0): a descoberta de preço é **gradual**, não instantânea, e o
+preço observável carrega bem menos variância do que o valor fundamental
+"verdadeiro". Um analista que calibrasse $\sigma$ olhando só a vol
+histórica de fechamento (sem saber a existência de um fundamental latente)
+chegaria exatamente ao valor calibrado — mais baixo — não ao valor naive.
+
+$\hat k$ calibrado ($\approx 419$) é bem maior que o naive ($65$),
+implicando um spread ótimo bem mais estreito — um dealer calibrado cotaria
+muito mais competitivo que o naive. $\hat A$ calibrado
+($\approx 64{.}505$) também é ordens de magnitude maior que o chute naive
+($1000$) — o naive subestimou brutalmente o volume de ordens disponível
+para captura.
+
+## Comparação walk-forward: naive vs. calibrado
+
+Para cada dia $i \geq 10$: calibra usando só os dias $[0, i)$ (nunca usa
+dado do dia testado ou futuro), roda o backtest do dia $i$ com os
+parâmetros naive **e** calibrados, acumula o P&L (transação + mark-to-market
+residual) de cada um.
+
+```{python}
+from mm_acoes.backtest.calibration_comparison import compare_naive_vs_calibrated
+
+comparison = compare_naive_vs_calibrated(
+    simulation, naive, gamma=naive.gamma, min_calibration_days=10,
+    quote_size=100.0, window_seconds=60.0,
+)
+
+n_wins = int((comparison.calibrated_pnls > comparison.naive_pnls).sum())
+print(f"dias testados: {len(comparison.days_tested)}")
+print(f"P&L total naive:     {comparison.naive_pnls.sum():.2f}")
+print(f"P&L total calibrado: {comparison.calibrated_pnls.sum():.2f}")
+print(f"P&L medio/dia naive:     {comparison.naive_pnls.mean():.2f} (desvio {comparison.naive_pnls.std():.2f})")
+print(f"P&L medio/dia calibrado: {comparison.calibrated_pnls.mean():.2f} (desvio {comparison.calibrated_pnls.std():.2f})")
+print(f"dias em que o calibrado supera o naive: {n_wins}/{len(comparison.days_tested)}")
+```
+
+![P&L acumulado (esquerda) e distribuição do P&L diário (direita): naive vs. calibrado.](figures/fase5_pnl_naive_vs_calibrado.png)
+
+#### Achado: calibração ajuda muito, mas não torna a estratégia lucrativa aqui — e isso é o resultado honesto
+
+O motor calibrado vence o naive em 29 dos 30 dias testados, e o P&L total
+é dramaticamente menos negativo ($-6.266$ vs. $-31.448$, uma redução de
+~80% no prejuízo). Isso é uma melhora real e estatisticamente robusta (não
+um empate raso). **Mas nenhum dos dois é lucrativo** neste ambiente
+sintético — o P&L médio diário do motor calibrado continua negativo
+($-208{,}87$). Não forçamos essa conclusão para caber numa narrativa
+limpa: reportamos o número como saiu.
+
+A leitura mais provável, juntando com o achado da Fase 4: mesmo um dealer
+que reage a inventário (o mecanismo central do Avellaneda-Stoikov) não
+resolve sozinho o problema identificado na Fase 4 — em regime tóxico, o
+price impact excede o spread cobrado mesmo alargando a cotação. O motor
+calibrado cota mais estreito e mais competitivo que o naive (por causa do
+$\hat k$ maior), o que aumenta o volume capturado e reduz a perda relativa,
+mas não elimina a exposição a rajadas de fluxo informado. Um dealer
+verdadeiramente robusto precisaria de uma camada adicional de defesa contra
+toxicidade (ex: recuar tamanho ou retirar cotação quando um indicador de
+toxicidade dispara) — fora do escopo deste motor AS/GLFT "puro".
+
+## Conclusão da Fase 5
+
+Calibrar $\sigma$, $A$, $k$ a partir dos dados observados — em vez de
+assumi-los — produz uma melhora grande e consistente de P&L neste ambiente,
+principalmente porque o naive errou a intensidade de chegada de ordens por
+ordens de magnitude. Mas calibração não é uma bala de prata: o resultado
+final continua negativo, e a causa (seleção adversa em regime tóxico,
+identificada já na Fase 4) não é algo que a calibração de parâmetros do
+AS/GLFT clássico resolve sozinha.

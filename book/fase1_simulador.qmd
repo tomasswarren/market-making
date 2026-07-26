@@ -1,0 +1,115 @@
+# Fase 1 — O simulador de mercado sintético {#sec-fase1}
+
+Sem esta peça, nada mais no livro funciona — é o substituto do dado real da
+B3. O código completo está em
+[`simulator.py`](../src/mm_acoes/data/simulator.py); este capítulo explica o
+design e valida que os *stylized facts* calibrados realmente aparecem na
+saída.
+
+## Design
+
+O simulador gera dois processos de preço separados, deliberadamente:
+
+- **Fundamental** $F_t$: um jump-diffusion independente — a "verdade" que
+  ninguém no mercado observa diretamente. Representa o valor de equilíbrio
+  do ativo, evoluindo por conta própria.
+- **Mid observado** $M_t$: começa igual a $F_t$, mas só se move
+  **permanentemente** quando um trade **informado** ocorre — mecanismo
+  estilo Glosten-Milgrom (@sec-fase0): o mercado atualiza sua crença sobre
+  $F_t$ ao observar o sinal de cada trade. Trades de **ruído** não movem
+  $M_t$ permanentemente — só geram o bid-ask bounce transitório (executam
+  contra o bid/ask vigente, mas não deslocam o mid).
+
+Dois tipos de trader chegam ao mercado por processos de Poisson
+independentes: **informados**, que negociam na direção de
+$\text{sign}(F_t - M_t)$ com probabilidade de acerto igual a
+`signal_precision` do regime corrente (um sinal ruidoso, não perfeito);
+e **ruído**, que negoceiam 50/50 em qualquer direção. Dois **regimes**
+governam as taxas de chegada e a precisão do sinal informado: `normal` e
+`toxic`, alternando por uma cadeia de Markov de 2 estados, com uma janela
+de evento agendada por dia (análoga a uma decisão de Copom ou divulgação de
+resultado) que força o regime tóxico num horário fixo numa fração dos dias
+simulados.
+
+O impacto permanente por trade informado **não é escolhido a dedo por
+regime** — cresce com a informatividade do sinal
+($2\cdot\text{signal\_precision}-1$, zero quando o sinal é ruído puro) e
+com a intensidade de chegada informada relativa ao regime normal. Como o
+regime tóxico tem ambos maiores por construção, o $\lambda$ efetivo do
+regime tóxico fica estruturalmente maior — o experimento natural que a
+Fase 3 precisa, e a razão está declarada aqui, não escondida como
+coincidência depois.
+
+Uma curva U-shape intradiária (parábola simples, razão borda/meio-dia
+~1,6x) multiplica tanto a volatilidade do fundamental quanto as taxas de
+chegada de ambos os tipos de trader — mais volume e mais vol perto da
+abertura/fechamento, fato estilizado real de bolsas de ações.
+
+## Calibração
+
+Alvo: uma blue-chip líquida da B3.
+
+| Parâmetro | Valor |
+|---|---|
+| Preço de abertura | R$ 30,00 |
+| Tick | R$ 0,01 |
+| Half-spread alvo (regime normal) | 8 bps |
+| Vol diária alvo | 2% |
+| Sessão | 23.400s (6h30) |
+| Dias simulados | 40 |
+| Cadência de dia-evento (tipo Copom) | ~1x/mês |
+
+```{python}
+from pathlib import Path
+from mm_acoes.data.persistence import load_simulation
+from mm_acoes.data.simulator import REGIME_TOXIC
+
+DATA_DIR = Path("../data/raw/sim_default")
+simulation = load_simulation(DATA_DIR)
+params = simulation.params
+
+n_trades = len(simulation.trades)
+n_informed = sum(1 for t in simulation.trades if t.trader_type == "informed")
+n_toxic = sum(1 for t in simulation.trades if t.regime == REGIME_TOXIC)
+avg_spread_bps = sum((q.ask - q.bid) / q.mid * 10000 for q in simulation.quotes) / len(simulation.quotes)
+
+print(f"dias simulados: {params.n_days}")
+print(f"trades totais: {n_trades} ({n_trades / params.n_days:.0f}/dia)")
+print(f"fracao informada: {n_informed / n_trades:.1%}")
+print(f"fracao em regime toxico: {n_toxic / n_trades:.1%}")
+print(f"spread medio cotado: {avg_spread_bps:.2f} bps (alvo normal: {params.base_spread_bps:.1f} bps)")
+```
+
+O spread médio cotado (7,92 bps) fica muito perto do alvo (8,0 bps) — o
+regime `toxic`, mais raro (menos de 1% dos trades, dado o *event day*
+~mensal e a cadeia de Markov de fundo), puxa a média para baixo do alvo
+levemente. A fração informada de ~29% é plausível: nem todo trade é
+informado, mas é uma fração grande o bastante para gerar sinal real nas
+fases seguintes.
+
+## O mercado no primeiro dia
+
+![Dia 0: mid, faixa bid-ask (regiões tóxicas sombreadas em vermelho) e tape de trades por tipo de trader.](figures/fase1_mid_e_tape.png)
+
+O mid caminha continuamente, a faixa bid-ask acompanha (alargando
+visivelmente nos raros trechos tóxicos), e o tape mostra trades informados
+(vermelho) e de ruído (azul) intercalados nos mesmos níveis de tick — como
+esperado, já que ambos executam contra o mesmo bid/ask vigente.
+
+## Distribuição do spread por regime
+
+![Spread cotado (bps), normal vs. tóxico.](figures/fase1_histograma_spread.png)
+
+## Regime e curva U-shape
+
+![Esquerda: contagem de trades por regime (toda a amostra). Direita: multiplicador U-shape intradiário.](figures/fase1_regime_e_ushape.png)
+
+## Conclusão da Fase 1
+
+O simulador reproduz, por construção verificada empiricamente na própria
+saída, os *stylized facts* alvo: spread médio próximo do calibrado, regime
+tóxico raro mas presente e mais largo, e um padrão intradiário em U. A
+Fase 2 começa a testar se dá para recuperar, só a partir de preço e mid
+observados, informação que o simulador guarda como verdade (o lado
+agressor de cada trade) mas que um observador de mercado real nunca vê
+diretamente.

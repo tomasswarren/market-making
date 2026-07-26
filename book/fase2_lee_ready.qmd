@@ -1,0 +1,99 @@
+# Fase 2 — Classificação de fluxo: Lee & Ready {#sec-fase2}
+
+**Pergunta**: dado só o preço executado de um trade (e o histórico recente
+de quotes), dá para inferir se foi o comprador ou o vendedor que iniciou a
+negociação? Este é o Passo 1 do projeto. O código está em
+[`trade_classification.py`](../src/mm_acoes/data/trade_classification.py).
+
+## O algoritmo
+
+Lee & Ready (1991) combinam duas regras:
+
+1. **Quote rule**: preço do trade acima do mid vigente $\Rightarrow$
+   comprador agressor; abaixo $\Rightarrow$ vendedor agressor.
+2. **Tick test** (desempate quando o preço do trade é exatamente igual ao
+   mid): preço subiu em relação ao trade anterior $\Rightarrow$ compra;
+   desceu $\Rightarrow$ venda; preço igual (zero-tick) $\Rightarrow$
+   propaga o rótulo do trade anterior.
+
+O que torna este capítulo diferente de qualquer aplicação com dado real: o
+simulador guarda o `aggressor_side` **verdadeiro** de cada trade. Dá para
+medir a taxa de erro exata do algoritmo — não só assumir que funciona.
+
+```{python}
+from pathlib import Path
+from mm_acoes.data.persistence import load_simulation
+from mm_acoes.data.trade_classification import (
+    classify_lee_ready, confusion_matrix, misclassification_by_group, misclassification_rate,
+)
+
+simulation = load_simulation(Path("../data/raw/sim_default"))
+trades, quotes = simulation.trades, simulation.quotes
+
+predicted = classify_lee_ready(trades, quotes)
+ground_truth = [t.aggressor_side for t in trades]
+
+overall_rate = misclassification_rate(predicted, ground_truth)
+by_regime = misclassification_by_group(predicted, ground_truth, [t.regime for t in trades])
+by_trader_type = misclassification_by_group(predicted, ground_truth, [t.trader_type for t in trades])
+
+print(f"taxa de erro global: {overall_rate:.2%}")
+print(f"por regime: normal={by_regime['normal']:.2%}  toxico={by_regime['toxic']:.2%}")
+print(f"por tipo de trader: ruido={by_trader_type['noise']:.2%}  informado={by_trader_type['informed']:.2%}")
+```
+
+## Matriz de confusão
+
+![Matriz de confusão: verdade (simulador) vs. previsto (Lee-Ready).](figures/fase2_matriz_confusao.png)
+
+## Erro por grupo
+
+![Taxa de erro por regime e por tipo de trader.](figures/fase2_erro_por_grupo.png)
+
+#### Achado: o simulador é "fácil demais" para o Lee-Ready — e isso é informativo
+
+A taxa de erro global (0,41%) é muito **menor** do que a literatura empírica
+reporta para dado real de bolsa (tipicamente 70–90% de acerto, ou seja,
+10–30% de erro). Isso não é bug — é uma consequência direta de uma
+simplificação deliberada do simulador: aqui, todo trade executa **exatamente**
+no bid ou no ask vigente, sem nenhuma defasagem entre o instante do trade e
+o instante em que a quote usada para classificá-lo foi observada. Dado
+real tem *reporting lag*, quotes que mudam no mesmo milissegundo do trade,
+liquidez oculta, e negociações a preços intermediários — tudo isso cria
+ambiguidade que o Lee-Ready frequentemente erra. O simulador, por
+construção, não tem quase nada disso.
+
+Isso é, em si, um resultado empírico válido: mostra que a dificuldade real
+do Lee-Ready não vem do algoritmo em si (que aqui, com dado "limpo", quase
+não erra), mas das imperfeições de reporting e liquidez do mercado real que
+o algoritmo não modela. A tabela por grupo reforça essa leitura: o erro é
+**zero** para trades de ruído e para regime normal, e só aparece (ainda
+pequeno, mas visivelmente maior) em trades **informados** e no regime
+**tóxico** — exatamente onde o mid se move mais rápido e a quote "vigente"
+tem maior chance de estar um passo atrás do trade.
+
+## Erro cresce perto do mid
+
+![Trades mais próximos do mid (decis de distância) são mais ambíguos e concentram mais erro.](figures/fase2_erro_vs_distancia.png)
+
+## Sensibilidade à defasagem da quote usada
+
+O parâmetro `lag_seconds` de `classify_lee_ready` deixa explícito qual
+quote é usada como "vigente" no momento do trade. Aumentar essa defasagem
+artificialmente simula o efeito de *reporting lag* que o simulador não tem:
+
+![Taxa de erro do Lee-Ready cresce conforme a quote usada fica mais defasada.](figures/fase2_erro_vs_lag.png)
+
+Esse experimento conecta o resultado "bom demais" deste simulador ao
+resultado mais realista (e pior) esperado com dado de bolsa de verdade: a
+defasagem entre trade e quote — não a lógica do algoritmo — é o principal
+determinante da taxa de erro do Lee-Ready.
+
+## Conclusão da Fase 2
+
+O Lee-Ready recupera o rótulo verdadeiro quase perfeitamente neste
+ambiente sintético, e o pouco erro que existe concentra-se exatamente onde
+a teoria prevê (trades perto do mid, regime tóxico, fluxo informado). A
+Fase 3 usa os rótulos preditos aqui — em paralelo com o ground truth — para
+estimar o $\lambda$ de Kyle, e mostra que mesmo esse erro pequeno pode ter
+consequências desproporcionais quando a amostra é pequena.

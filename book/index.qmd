@@ -1,0 +1,102 @@
+# Prefácio {.unnumbered}
+
+Este livro é o segundo de uma série sobre a teoria e a prática empírica de
+*market making* algorítmico. O primeiro projeto (`mm_options`, mercado de
+opções) lida com o caso mais difícil de microestrutura: risco
+multidimensional (Delta, Gamma, Vega), convexidade, e um dealer que precisa
+hedgear continuamente contra um underlying. Este projeto — ações — é o caso
+**mais puro**: risco unidimensional (só inventário em ações), sem
+convexidade, sem gregas. Se o primeiro projeto testa se você sabe lidar com
+a complexidade, este testa se você entende o fenômeno fundamental por trás
+dela: como o fluxo de ordens, informado ou não, se transforma em preço.
+
+## Objetivo
+
+Você provavelmente já sabe **implementar** a fórmula de Avellaneda &
+Stoikov (2008) — isso é mecânico. O objetivo aqui é outro: **validar
+empiricamente** se as previsões qualitativas da teoria clássica de
+microestrutura realmente aparecem nos dados, antes de confiar nelas para
+calibrar um motor de cotação. Concretamente, o livro percorre quatro
+perguntas, uma por fase:
+
+1. **Fase 2** — dado só o preço e o tamanho de um trade, dá para saber quem
+   iniciou a negociação (comprador ou vendedor agressor)? O algoritmo de
+   Lee & Ready (1991) tenta responder isso sem ver o livro de ofertas
+   diretamente.
+2. **Fase 3** — o quanto um trade move o preço depende de quão "tóxico"
+   (informado) é o fluxo de ordens? Esse é o parâmetro $\lambda$ de Kyle
+   (1985).
+3. **Fase 4** — do spread que um dealer cobra, quanto ele efetivamente
+   embolsa e quanto perde para seleção adversa? Essa é a decomposição de
+   Ho & Stoll (1981) e Glosten & Milgrom (1985).
+4. **Fase 5** — calibrar o motor de Avellaneda-Stoikov/GLFT com parâmetros
+   *estimados* dos passos acima muda o resultado, comparado a assumir os
+   parâmetros a priori?
+
+## Papers cobertos
+
+- Ho, T., Stoll, H. (1981). *Optimal Dealer Pricing Under Transactions and
+  Return Uncertainty*.
+- Kyle, A. (1985). *Continuous Auctions and Insider Trading*.
+- Glosten, L., Milgrom, P. (1985). *Bid, Ask and Transaction Prices in a
+  Specialist Market with Heterogeneously Informed Traders*.
+- Lee, C., Ready, M. (1991). *Inferring Trade Direction from Intraday Data*.
+- Hasbrouck, J. (1991). *Measuring the Information Content of Stock Trades*.
+- Avellaneda, M., Stoikov, S. (2008). *High-Frequency Trading in a Limit
+  Order Book*.
+- Guéant, O., Lehalle, C.-A., Fernandez-Tapia, J. (2013). *Dealing with the
+  Inventory Risk: A Solution to the Market Making Problem*.
+
+## Uma decisão importante: dado 100% sintético
+
+Diferente do que o título "validação empírica" poderia sugerir, este
+projeto **não usa nenhum dado real de B3, MetaTrader ou CedroTech/ProfitDLL**.
+Essa foi uma decisão deliberada, não uma limitação de acesso contornada às
+pressas: dado de negócios e livro de ofertas tick-a-tick de um ativo
+líquido da B3 exigiria uma assinatura paga e, no caso do ProfitDLL, um
+terminal Profit Chart aberto e logado — infraestrutura que foge do escopo
+de um projeto de estudo. Em vez disso, construímos um **simulador de
+mercado sintético** (Fase 1) calibrado a fatos estilizados de uma blue-chip
+líquida da B3 (tick de R$0,01, spread-alvo de ~8bps, vol diária ~2%), com
+um mecanismo de geração de preço e fluxo de ordens inspirado exatamente nos
+mesmos papers que o projeto pretende validar (Kyle, Glosten-Milgrom).
+
+### A ressalva de circularidade (leia isto antes de continuar)
+
+Isso cria uma tensão que precisa ser nomeada **agora**, não descoberta como
+surpresa lá na Fase 6: se o simulador já é construído com lógica estilo
+Kyle/Glosten-Milgrom, então mostrar que "$\lambda$ de Kyle é positivo e
+maior em regime tóxico" nos dados sintéticos é, em grande parte,
+**tautológico** — o simulador foi desenhado para produzir exatamente esse
+resultado. Isso **não invalida o projeto**, mas muda o que ele
+legitimamente prova:
+
+> Este projeto valida os **estimadores** empíricos (Lee-Ready, regressão de
+> $\lambda$ de Kyle, decomposição de spread) — isto é, testa se eles
+> recuperam corretamente uma verdade **conhecida por construção** — e não a
+> **teoria econômica em si**, que não pode ser falseada por um ambiente
+> construído a partir dela mesma.
+
+Isso é um objetivo pedagógico legítimo por si só (será que o Lee-Ready
+erra? quanto? sob quais condições? o que acontece com $\lambda$ estimado
+quando o rótulo de agressor vem de um classificador imperfeito, não da
+verdade?) e tem uma vantagem que dado real jamais teria: como o simulador
+guarda o rótulo verdadeiro (`aggressor_side`, `trader_type`, `regime`) de
+cada trade, dá para medir a taxa de erro exata de cada estimador contra uma
+verdade conhecida — impossível com dado real, onde ninguém sabe o rótulo
+verdadeiro. A Fase 6 volta a essa ressalva e discute o que mudaria com dado
+real de B3.
+
+## Estrutura do livro
+
+- **Fase 0** — teoria: Ho-Stoll, Kyle, Glosten-Milgrom, Avellaneda-Stoikov/GLFT, com as fórmulas na notação usada no código.
+- **Fase 1** — o simulador de mercado sintético.
+- **Fase 2** — classificação de fluxo (Lee & Ready).
+- **Fase 3** — estimação do $\lambda$ de Kyle.
+- **Fase 4** — decomposição do spread.
+- **Fase 5** — backtest do motor AS/GLFT com parâmetros calibrados vs. naive.
+- **Fase 6** — síntese e limitações.
+
+Todo o código está em [`src/mm_acoes/`](../src/mm_acoes/), os scripts que
+geram os dados e as figuras deste livro em [`scripts/`](../scripts/), e os
+testes automatizados que validam cada peça em [`tests/`](../tests/).
