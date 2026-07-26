@@ -6,7 +6,7 @@ import mm_acoes.backtest.calibration_comparison as cc
 from mm_acoes.data.simulator import MarketParams, simulate_market
 from mm_acoes.strategy.avellaneda_stoikov import ASParams
 
-FAST_PARAMS = MarketParams(seconds_per_day=3600, n_days=15, dt=1.0)
+FAST_PARAMS = MarketParams(seconds_per_day=3600, n_days=15)
 NAIVE = ASParams(sigma=0.6, gamma=0.005, k=65.0, A=300.0, T=1.0)
 
 

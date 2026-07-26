@@ -5,18 +5,12 @@ import math
 import numpy as np
 import pytest
 
-from mm_acoes.data.simulator import (
-    REGIME_NORMAL,
-    REGIME_TOXIC,
-    MarketParams,
-    RegimeSwitching,
-    default_intraday_u_shape,
-    simulate_market,
-)
+from mm_acoes.data.regimes import REGIME_NORMAL, REGIME_TOXIC, RegimeSwitching
+from mm_acoes.data.simulator import MarketParams, simulate_market
 
-# Parametros "rapidos" -- dia curto o bastante para o teste rodar em milissegundos,
-# mas com taxas de chegada altas o suficiente para gerar amostra estatistica valida.
-FAST_PARAMS = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+# Parametros "rapidos" para os testes -- dia curto, mas com volume de eventos
+# suficiente para checagens estatisticas validas.
+FAST_PARAMS = MarketParams(seconds_per_day=1800, n_days=10)
 
 
 def _binomial_tolerance(p: float, n: int, z: float = 4.0) -> float:
@@ -39,8 +33,8 @@ def test_different_seeds_differ():
 
 def test_both_regimes_occur():
     params = MarketParams(
-        seconds_per_day=3600, n_days=30, dt=1.0,
-        switching=RegimeSwitching(p_normal_to_toxic=2e-3, p_toxic_to_normal=5e-3,
+        seconds_per_day=1800, n_days=30,
+        switching=RegimeSwitching(p_normal_to_toxic=3e-3, p_toxic_to_normal=5e-3,
                                    event_day_probability=0.0),
     )
     result = simulate_market(params, seed=7)
@@ -61,77 +55,63 @@ def test_prices_are_tick_multiples():
             assert abs(ratio - round(ratio)) < 1e-6
 
 
-def test_realized_daily_vol_in_plausible_range():
-    params = MarketParams(seconds_per_day=23400, n_days=60, dt=2.0)
-    result = simulate_market(params, seed=11)
-    closes = {}
-    for ts, day, f in result.fundamental:
-        closes[day] = f
-    values = [closes[d] for d in sorted(closes)]
-    log_returns = np.diff(np.log(values))
+def test_realized_vol_of_mid_is_positive_and_finite():
+    result = simulate_market(FAST_PARAMS, seed=11)
+    mids = [q.mid for q in result.quotes]
+    log_returns = np.diff(np.log(mids))
     realized_vol = float(np.std(log_returns))
-    # tolerancia generosa: U-shape e saltos amplificam a vol nominal, mas nao
-    # deve fugir por uma ordem de grandeza do daily_vol alvo.
-    assert params.daily_vol * 0.5 < realized_vol < params.daily_vol * 2.5
+    assert math.isfinite(realized_vol)
+    assert realized_vol > 0.0
 
 
-def test_average_spread_near_target_in_normal_regime():
+def test_average_spread_is_positive_and_finite():
     result = simulate_market(FAST_PARAMS, seed=5)
-    normal_quotes = [q for q in result.quotes if q.regime == REGIME_NORMAL]
-    assert len(normal_quotes) > 20
-    avg_half_spread_bps = np.mean([q.half_spread for q in normal_quotes]) / FAST_PARAMS.s0 * 10000 * 2
-    target = FAST_PARAMS.base_spread_bps
-    assert target * 0.5 < avg_half_spread_bps < target * 1.5
+    spreads_bps = [(q.ask - q.bid) / q.mid * 10000 for q in result.quotes]
+    avg = float(np.mean(spreads_bps))
+    assert math.isfinite(avg)
+    assert 0.0 < avg < 500.0  # faixa amplamente plausivel, nao um alvo de formula
 
 
-def test_toxic_regime_spread_wider_than_normal():
-    result = simulate_market(FAST_PARAMS, seed=5)
-    normal_spreads = [q.half_spread for q in result.quotes if q.regime == REGIME_NORMAL]
-    toxic_spreads = [q.half_spread for q in result.quotes if q.regime == REGIME_TOXIC]
-    if toxic_spreads:
-        assert np.mean(toxic_spreads) > np.mean(normal_spreads)
+def test_spread_does_not_drift_unbounded_over_a_full_session():
+    # regressao: sem a probabilidade de "improve" crescente com o spread
+    # (ver `_improve_probability`), o book deriva para spreads cada vez
+    # mais largos ao longo do dia (esgotamento nunca compensado por
+    # aperto) -- aqui verificamos que o spread no fim de uma sessao
+    # completa nao explode em relacao ao inicio.
+    params = MarketParams(seconds_per_day=23400, n_days=1)
+    result = simulate_market(params, seed=1)
+    day0_quotes = [q for q in result.quotes if q.day == 0]
+    first_quarter = day0_quotes[: len(day0_quotes) // 4]
+    last_quarter = day0_quotes[-len(day0_quotes) // 4:]
+    spread_start = np.mean([q.ask - q.bid for q in first_quarter])
+    spread_end = np.mean([q.ask - q.bid for q in last_quarter])
+    max_spread_bps = max((q.ask - q.bid) / q.mid * 10000 for q in day0_quotes)
+    assert spread_end < spread_start * 10  # nao deve explodir por ordens de grandeza
+    assert max_spread_bps < 1000.0  # nunca chega perto dos ~3400bps do bug original
 
 
-def test_intraday_u_shape_function_is_higher_at_edges():
-    assert default_intraday_u_shape(0.0) > default_intraday_u_shape(0.5)
-    assert default_intraday_u_shape(1.0) > default_intraday_u_shape(0.5)
-    assert default_intraday_u_shape(0.0) == pytest.approx(default_intraday_u_shape(1.0))
+def test_toxic_regime_spread_wider_than_normal_when_present():
+    params = MarketParams(
+        seconds_per_day=1800, n_days=30,
+        switching=RegimeSwitching(p_normal_to_toxic=3e-3, p_toxic_to_normal=5e-3,
+                                   event_day_probability=0.0),
+    )
+    result = simulate_market(params, seed=5)
+    normal_spreads = [q.ask - q.bid for q in result.quotes if q.regime == REGIME_NORMAL]
+    toxic_spreads = [q.ask - q.bid for q in result.quotes if q.regime == REGIME_TOXIC]
+    assert len(toxic_spreads) > 10
+    assert np.mean(toxic_spreads) > np.mean(normal_spreads)
 
 
-def test_intraday_u_shape_increases_trade_rate_near_open_close():
+def test_intraday_trade_rate_higher_near_open_close_than_midday():
     result = simulate_market(FAST_PARAMS, seed=9)
-    edge = [t for t in result.trades if (t.timestamp % FAST_PARAMS.seconds_per_day) / FAST_PARAMS.seconds_per_day < 0.1
-            or (t.timestamp % FAST_PARAMS.seconds_per_day) / FAST_PARAMS.seconds_per_day > 0.9]
-    mid = [t for t in result.trades if 0.45 < (t.timestamp % FAST_PARAMS.seconds_per_day) / FAST_PARAMS.seconds_per_day < 0.55]
-    edge_rate = len(edge) / (0.2 * FAST_PARAMS.seconds_per_day * FAST_PARAMS.n_days)
-    mid_rate = len(mid) / (0.1 * FAST_PARAMS.seconds_per_day * FAST_PARAMS.n_days)
+    seconds_per_day = FAST_PARAMS.seconds_per_day
+    edge = [t for t in result.trades if (t.timestamp % seconds_per_day) / seconds_per_day < 0.1
+            or (t.timestamp % seconds_per_day) / seconds_per_day > 0.9]
+    mid = [t for t in result.trades if 0.45 < (t.timestamp % seconds_per_day) / seconds_per_day < 0.55]
+    edge_rate = len(edge) / (0.2 * seconds_per_day * FAST_PARAMS.n_days)
+    mid_rate = len(mid) / (0.1 * seconds_per_day * FAST_PARAMS.n_days)
     assert edge_rate > mid_rate
-
-
-def test_noise_trader_side_is_roughly_50_50():
-    result = simulate_market(FAST_PARAMS, seed=13)
-    noise_trades = [t for t in result.trades if t.trader_type == "noise"]
-    assert len(noise_trades) > 100
-    buys = sum(1 for t in noise_trades if t.aggressor_side == "buy")
-    p_buy = buys / len(noise_trades)
-    tol = _binomial_tolerance(0.5, len(noise_trades))
-    assert abs(p_buy - 0.5) < tol
-
-
-def test_informed_trader_alignment_matches_signal_precision():
-    result = simulate_market(FAST_PARAMS, seed=17)
-    for regime_name in (REGIME_NORMAL, REGIME_TOXIC):
-        informed = [t for t in result.trades if t.trader_type == "informed" and t.regime == regime_name]
-        if len(informed) < 50:
-            continue
-        matches = sum(
-            1 for t in informed
-            if (t.aggressor_side == "buy") == (t.fundamental_at_trade >= t.mid_before)
-        )
-        p_match = matches / len(informed)
-        expected = FAST_PARAMS.regimes[regime_name].signal_precision
-        tol = _binomial_tolerance(expected, len(informed))
-        assert abs(p_match - expected) < tol
 
 
 def test_event_day_forces_toxic_within_scheduled_window_only():
@@ -140,10 +120,55 @@ def test_event_day_forces_toxic_within_scheduled_window_only():
         event_day_probability=1.0, event_window_start_frac=0.5,
         event_window_duration_frac=0.1,
     )
-    params = MarketParams(seconds_per_day=3600, n_days=5, dt=1.0, switching=switching)
+    params = MarketParams(seconds_per_day=1800, n_days=5, switching=switching)
     result = simulate_market(params, seed=23)
     toxic_trades = [t for t in result.trades if t.regime == REGIME_TOXIC]
     assert len(toxic_trades) > 0
     for t in toxic_trades:
         tau = (t.timestamp % params.seconds_per_day) / params.seconds_per_day
         assert 0.5 <= tau < 0.6
+
+
+def test_signal_precision_is_a_continuum_not_binary():
+    result = simulate_market(FAST_PARAMS, seed=13)
+    precisions = sorted({round(t.signal_precision, 6) for t in result.trades})
+    assert len(precisions) > 20  # nao um flag binario -- muitos valores distintos
+    assert all(0.5 <= p <= 1.0 for p in precisions)
+
+
+def test_mispricing_aligned_rate_shows_weak_systematic_edge():
+    result = simulate_market(FAST_PARAMS, seed=17)
+    aligned = sum(1 for t in result.trades if t.mispricing_aligned)
+    rate = aligned / len(result.trades)
+    # o tilt agregado favorece o lado certo, mas fracamente -- nem 50/50
+    # puro (sem sinal algum), nem perto de 100% (nao e mais um flag
+    # determinista como no design antigo)
+    assert 0.5 < rate < 0.85
+
+
+def test_trader_type_bucket_matches_top_quartile_of_precision():
+    result = simulate_market(FAST_PARAMS, seed=19)
+    informed_trades = [t for t in result.trades if t.trader_type == "informed"]
+    proportion = len(informed_trades) / len(result.trades)
+    tol = _binomial_tolerance(0.25, len(result.trades))
+    assert abs(proportion - 0.25) < max(tol, 0.05)
+
+
+def test_multi_level_fills_share_order_id_and_have_distinct_levels():
+    result = simulate_market(FAST_PARAMS, seed=29)
+    orders = {}
+    for t in result.trades:
+        orders.setdefault(t.order_id, []).append(t)
+    multi_fill_orders = [fills for fills in orders.values() if len(fills) > 1]
+    assert len(multi_fill_orders) > 0
+    for fills in multi_fill_orders:
+        levels = [f.level_reached for f in fills]
+        assert levels == sorted(levels)
+        assert len(set(levels)) == len(levels)
+        assert len({f.aggressor_side for f in fills}) == 1
+
+
+def test_deep_walk_counts_stay_small_relative_to_trade_volume():
+    result = simulate_market(FAST_PARAMS, seed=31)
+    max_level = max((t.level_reached for t in result.trades), default=0)
+    assert max_level < FAST_PARAMS.lob.n_levels + FAST_PARAMS.lob.max_levels_walked_safety

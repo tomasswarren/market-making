@@ -18,7 +18,8 @@ def _trade(ts, price):
     return SimulatedTrade(
         timestamp=ts, day=0, price=price, size=100.0, aggressor_side="buy",
         trader_type="noise", regime="normal", mid_before=price, mid_after=price,
-        fundamental_at_trade=price,
+        fundamental_at_trade=price, signal_precision=0.5, mispricing_aligned=False,
+        order_id=0, level_reached=0,
     )
 
 
@@ -86,7 +87,7 @@ def test_misclassification_by_group():
 
 
 def test_lee_ready_on_simulator_output_is_plausible_and_imperfect():
-    params = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+    params = MarketParams(seconds_per_day=3600, n_days=10)
     result = simulate_market(params, seed=99)
     predicted = classify_lee_ready(result.trades, result.quotes)
     ground_truth = [t.aggressor_side for t in result.trades]

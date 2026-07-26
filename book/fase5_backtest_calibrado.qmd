@@ -37,29 +37,30 @@ print("calibrado: ", result.calibrated)
 print("fallback de k usado:", result.k_fallback_used)
 ```
 
-#### Achado: o mid observado é muito menos volátil que o fundamental nominal
+#### Achado: o mid observado é tão (ou mais) volátil que o fundamental nominal
 
-$\hat\sigma_{\text{calibrado}} \approx 0{,}13$ fica bem abaixo do
-$\sigma_{\text{naive}}=0{,}60$ (que é só $s_0 \times$ vol-alvo de 2% —
-a estimativa "óbvia" que qualquer analista faria de cabeça). A razão não é
-erro de calibração: é o próprio mecanismo do simulador (@sec-fase1). A vol
-diária de 2% governa o processo **fundamental** $F_t$, que ninguém
-observa. O **mid observado** $M_t$ só se move quando um trade informado
-"revela" um pedaço dessa informação — e só ~29% do fluxo é informado, com
-sinal ruidoso (`signal_precision` bem acima de 0,5 mas longe de 1). O
-resultado é uma versão numérica direta da intuição de Glosten-Milgrom
-(@sec-fase0): a descoberta de preço é **gradual**, não instantânea, e o
-preço observável carrega bem menos variância do que o valor fundamental
-"verdadeiro". Um analista que calibrasse $\sigma$ olhando só a vol
-histórica de fechamento (sem saber a existência de um fundamental latente)
-chegaria exatamente ao valor calibrado — mais baixo — não ao valor naive.
+$\hat\sigma_{\text{calibrado}} \approx 0{,}73$ fica **acima** do
+$\sigma_{\text{naive}}=0{,}60$ (que é só $s_0 \times$ vol-alvo de 2% — a
+estimativa "óbvia" que qualquer analista faria de cabeça). Isso é o
+oposto do que uma versão anterior deste capítulo encontrou, e a razão está
+no próprio mecanismo do novo simulador (@sec-fase1): como o mid agora
+emerge de um livro de ofertas real, **qualquer** ordem a mercado grande o
+suficiente — informada ou não — pode andar múltiplos níveis do book e
+mover o touch. No design antigo, só trades informados moviam o mid
+(por uma fórmula direta); aqui, o mid herda volatilidade genuína do
+próprio mecanismo de consumo de liquidez, não só do vazamento gradual de
+informação. Um analista que calibrasse $\sigma$ olhando só a vol histórica
+do mid (sem saber que o "naive" veio de uma estimativa de bolso) chegaria
+exatamente ao valor calibrado — mais alto, não mais baixo.
 
-$\hat k$ calibrado ($\approx 419$) é bem maior que o naive ($65$),
-implicando um spread ótimo bem mais estreito — um dealer calibrado cotaria
-muito mais competitivo que o naive. $\hat A$ calibrado
-($\approx 64{.}505$) também é ordens de magnitude maior que o chute naive
-($1000$) — o naive subestimou brutalmente o volume de ordens disponível
-para captura.
+$\hat k$ calibrado ($\approx 10{,}2$) é bem **menor** que o naive ($65$),
+implicando um spread ótimo de liquidez mais largo — o oposto do "mais
+competitivo" que uma versão anterior relatava. $\hat A$ calibrado
+($\approx 10{.}079$) é ordens de magnitude maior que o chute naive
+($1000$) — nisso a leitura se mantém: o naive subestimou brutalmente o
+volume de ordens disponível para captura, então o motor calibrado, mesmo
+cotando um pouco mais largo por trade, tem muito mais oportunidades de
+fechar negócio.
 
 ## Comparação walk-forward: naive vs. calibrado
 
@@ -87,33 +88,40 @@ print(f"dias em que o calibrado supera o naive: {n_wins}/{len(comparison.days_te
 
 ![P&L acumulado (esquerda) e distribuição do P&L diário (direita): naive vs. calibrado.](figures/fase5_pnl_naive_vs_calibrado.png)
 
-#### Achado: calibração ajuda muito, mas não torna a estratégia lucrativa aqui — e isso é o resultado honesto
+#### Achado: calibração não só reduz a perda — vira o jogo para lucro
 
-O motor calibrado vence o naive em 29 dos 30 dias testados, e o P&L total
-é dramaticamente menos negativo ($-6.266$ vs. $-31.448$, uma redução de
-~80% no prejuízo). Isso é uma melhora real e estatisticamente robusta (não
-um empate raso). **Mas nenhum dos dois é lucrativo** neste ambiente
-sintético — o P&L médio diário do motor calibrado continua negativo
-($-208{,}87$). Não forçamos essa conclusão para caber numa narrativa
-limpa: reportamos o número como saiu.
+O motor calibrado vence o naive nos 20 dias testados (20/20), e o P&L
+total vai de uma perda grande ($-405.363$) para um **lucro** modesto
+($+10.658$) — não apenas uma perda menor. O P&L médio diário do naive
+($-20.268$, desvio $1.403$) é consistentemente e fortemente negativo; o
+calibrado ($+533$, desvio $1.224$) fica em torno de zero, positivo na
+média mas com dias de perda também — nem todo dia é lucrativo, mas o
+conjunto é. Não forçamos essa conclusão para caber numa narrativa limpa:
+é o número que saiu desta rodada, e ele é mais favorável do que uma versão
+anterior deste projeto encontrou (que ficava negativa mesmo calibrada).
 
-A leitura mais provável, juntando com o achado da Fase 4: mesmo um dealer
-que reage a inventário (o mecanismo central do Avellaneda-Stoikov) não
-resolve sozinho o problema identificado na Fase 4 — em regime tóxico, o
-price impact excede o spread cobrado mesmo alargando a cotação. O motor
-calibrado cota mais estreito e mais competitivo que o naive (por causa do
-$\hat k$ maior), o que aumenta o volume capturado e reduz a perda relativa,
-mas não elimina a exposição a rajadas de fluxo informado. Um dealer
-verdadeiramente robusto precisaria de uma camada adicional de defesa contra
-toxicidade (ex: recuar tamanho ou retirar cotação quando um indicador de
-toxicidade dispara) — fora do escopo deste motor AS/GLFT "puro".
+A leitura mais provável, juntando com os achados da Fase 4: o naive perde
+tanto principalmente porque erra $A$ (intensidade de chegada de ordens)
+por uma ordem de magnitude — cotando como se houvesse ~1000 ordens/dia
+disponíveis quando na verdade há dezenas de milhares, o motor naive fica
+"esperando" fills que raramente chegam no preço que ele cotou, perdendo a
+maior parte do fluxo para quem cota mais perto do mercado. O motor
+calibrado, mesmo com um spread de liquidez mais largo por trade ($\hat k$
+menor), captura um volume muito maior de trades porque sua estimativa de
+intensidade de chegada está na escala certa. Isso é consistente com o
+achado da Fase 4 de que o dealer passivo (a média do mercado) já sai à
+frente mesmo no regime tóxico — um motor calibrado corretamente na escala
+de volume certa consegue, em parte, capturar esse resultado favorável;
+um motor mal calibrado (o naive) não chega nem perto, porque está cotando
+para o mercado errado.
 
 ## Conclusão da Fase 5
 
 Calibrar $\sigma$, $A$, $k$ a partir dos dados observados — em vez de
-assumi-los — produz uma melhora grande e consistente de P&L neste ambiente,
-principalmente porque o naive errou a intensidade de chegada de ordens por
-ordens de magnitude. Mas calibração não é uma bala de prata: o resultado
-final continua negativo, e a causa (seleção adversa em regime tóxico,
-identificada já na Fase 4) não é algo que a calibração de parâmetros do
-AS/GLFT clássico resolve sozinha.
+assumi-los — não é um ajuste incremental aqui: é a diferença entre uma
+estratégia fortemente deficitária e uma modestamente lucrativa, e a causa
+principal é a ordem de magnitude errada de $A$ no chute naive, não um
+ajuste fino de $\sigma$ ou $k$. O resultado depende da escala específica
+deste mercado sintético (spread ~38bps, ~12 mil trades/dia) — o ponto
+metodológico generaliza (calibrar contra dado observado bate um chute a
+priori), mas a magnitude exata do ganho, não.

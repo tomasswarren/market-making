@@ -1,13 +1,30 @@
-"""Simulador de mercado sintetico -- substituto do dado real de B3 para todo o projeto.
+"""Orquestrador do mercado sintetico: liga o livro de ofertas (`lob.py`), o
+motor de Hawkes (`hawkes.py`), o fundamental/sinais (`signals.py`) e os
+choques de regime (`regimes.py`) em `simulate_market(params, seed)`.
 
-Gera um processo de preco fundamental latente F_t (a "verdade", nao observavel por
-ninguem no mercado), um mid observado M_t que so se move PERMANENTEMENTE por meio de
-fluxo de ordens informado (mecanismo estilo Glosten-Milgrom: o mercado atualiza sua
-crenca sobre F_t ao observar o sinal de cada trade), e uma serie de trades com rotulo
-de verdade (aggressor_side, trader_type, regime, fundamental_at_trade) conhecido no
-momento da geracao -- nunca inferido a posteriori. Esse ground truth e o que permite,
-nas fases seguintes do livro, medir a taxa de erro do Lee-Ready e validar se o lambda
-de Kyle estimado tem o sinal e a ordem de grandeza certos.
+Este e o design que substitui o simulador Poisson/informado-ruido antigo,
+onde `signal_precision` era um flag global que tambem determinava o impacto
+de preco por formula -- circular com os proprios estimadores que o livro
+testa (ver `book/index.qmd`). A correcao decompoe isso em tres canais
+independentes:
+
+1. TIMING/CLUSTERING -- so o processo de Hawkes (auto/cross-excitacao entre
+   MB/MS/LB/LS/CB/CS). Nunca condicionado a informacao -- rajadas de
+   toxicidade emergem da propria dinamica do processo pontual.
+2. VIES AGREGADO DE INFORMACAO -- `signals.aggregate_info_tilt` inclina a
+   intensidade BASE de MB vs. MS na direcao de sign(F_t - M_t), com forca
+   proporcional a `precision_mean` do regime. Unico ponto em que F_t/M_t
+   toca o motor de Hawkes -- nunca move preco diretamente.
+3. IMPACTO DE PRECO -- 100% emergente: uma ordem agressiva anda niveis reais
+   do `LimitOrderBook`, consumindo volume de fila de verdade.
+
+`aggressor_side`, `regime` seguem sendo ground truth (nunca inferidos).
+`signal_precision` (continuo, por ordem) e `mispricing_aligned` (observado
+POS-HOC, nao sorteado) substituem o antigo par
+"trader_type binario + signal_precision por regime" como ground truth de
+informatividade. `trader_type` e mantido como bucket DERIVADO (top-quartil
+de `signal_precision` sorteado) so por compatibilidade com a narrativa da
+Fase 4 -- documentado como descritivo, nao causal.
 """
 from __future__ import annotations
 
@@ -17,76 +34,93 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-Side = str
-TraderType = str
-RegimeName = str
+from mm_acoes.data.hawkes import (
+    HawkesParams,
+    HawkesState,
+    default_hawkes_params,
+    next_event,
+    scale_self_excitation,
+)
+from mm_acoes.data.lob import LOBConfig, LimitOrderBook
+from mm_acoes.data.regimes import (
+    REGIME_NORMAL,
+    REGIME_TOXIC,
+    RegimeName,
+    RegimeShockParams,
+    RegimeSwitching,
+    default_regimes,
+)
+from mm_acoes.data.signals import aggregate_info_tilt, draw_order_size, fundamental_step
 
-REGIME_NORMAL: RegimeName = "normal"
-REGIME_TOXIC: RegimeName = "toxic"
+Side = str  # "buy" | "sell" -- lado do agressor (ground truth)
+
+# Constantes estruturais do mecanismo de posicionamento de ordens a limite e
+# cancelamento -- escolhas de MICROESTRUTURA do LOB, nao "calibracao de
+# mercado" (por isso vivem aqui, nao em MarketParams): a distribuicao de
+# profundidade de posicionamento de limitantes e a probabilidade de uma
+# ordem a limite ser agressiva o bastante para apertar o spread.
+LIMIT_PLACEMENT_DECAY = 0.7   # decaimento geometrico da prob. de posicionar no nivel i
+CANCEL_FRACTION_RANGE: Tuple[float, float] = (0.10, 0.60)
+INFORMED_BUCKET_QUANTILE = 0.75
+HEARTBEAT_SECONDS = 30.0
+IMPROVE_PROBABILITY_BASE = 0.25
+IMPROVE_PROBABILITY_TARGET_TICKS = 1.0
+
+
+def _improve_probability(spread: float, tick_size: float) -> float:
+    """Probabilidade de uma ordem a limite ser agressiva o bastante para
+    apertar o spread (em vez de so se juntar a um nivel existente) --
+    CRESCE com o spread atual (em unidades de tick). Sem isso, o book deriva
+    para spreads ilimitadamente largos: cada esgotamento de nivel (market
+    order ou cancelamento total) so afasta o touch, e nada trazia o touch de
+    volta com forca suficiente. Um spread anormalmente largo atrai mais
+    liquidez agressiva -- mecanismo realista (dealers/HFTs capturam o edge
+    de um spread largo) que tambem funciona como forca de reversao,
+    mantendo o spread num equilibrio dinamico em vez de um passeio
+    aleatorio sem limite."""
+    ratio = (spread / tick_size) / IMPROVE_PROBABILITY_TARGET_TICKS
+    return float(min(max(IMPROVE_PROBABILITY_BASE * ratio, 0.03), 0.9))
 
 
 def default_intraday_u_shape(tau: float) -> float:
-    """Multiplicador U-shape: alto perto da abertura/fechamento (tau perto de 0 ou 1),
-    baixo no meio do pregao (tau=0.5). Parabola simples calibrada para uma razao
-    borda/meio-dia de ~1.6x, dentro da faixa tipica (~1.5-2x) observada em acoes
-    liquidas -- fato estilizado real de bolsas, incluindo a B3."""
+    """Multiplicador U-shape: alto perto da abertura/fechamento, baixo no
+    meio do pregao -- mesma forma/calibracao do design anterior (fato
+    estilizado real, nao afetado pela reconstrucao do simulador)."""
     return 1.0 + 0.6 * 4.0 * (tau - 0.5) ** 2
 
 
-def _opposite(side: Side) -> Side:
-    return "sell" if side == "buy" else "buy"
-
-
-def _round_to_tick(price: float, tick_size: float) -> float:
-    return round(price / tick_size) * tick_size
-
-
 @dataclass(frozen=True)
-class RegimeParams:
-    name: RegimeName
-    informed_arrival_rate: float   # ordens informadas / segundo (Poisson)
-    noise_arrival_rate: float      # ordens de ruido / segundo (Poisson)
-    signal_precision: float        # P(informado negocia na direcao certa), em (0.5, 1]
-    spread_multiplier: float = 1.0  # >= 1, alarga o half-spread neste regime
+class BaselineRates:
+    """Intensidades base (por segundo, antes de U-shape/excitacao/tilt) para
+    cada um dos 6 tipos de evento -- ver `hawkes.EVENT_TYPES`."""
+    mb: float = 0.04
+    ms: float = 0.04
+    lb: float = 0.08
+    ls: float = 0.08
+    cb: float = 0.06
+    cs: float = 0.06
 
-
-@dataclass(frozen=True)
-class RegimeSwitching:
-    p_normal_to_toxic: float = 2e-5     # prob. de transicao por segundo (cadeia de Markov)
-    p_toxic_to_normal: float = 5e-3     # >> p_normal_to_toxic -> surtos toxicos curtos
-    event_day_probability: float = 1.0 / 22.0   # cadencia tipo Copom (~1x/mes)
-    event_window_start_frac: float = 0.55       # fracao do dia (ex: meio da tarde)
-    event_window_duration_frac: float = 0.05
+    def as_array(self) -> np.ndarray:
+        return np.array([self.mb, self.ms, self.lb, self.ls, self.cb, self.cs])
 
 
 @dataclass(frozen=True)
 class MarketParams:
-    s0: float = 30.0                # preco de abertura (nivel de blue-chip B3)
+    s0: float = 30.0
     tick_size: float = 0.01
-    base_spread_bps: float = 8.0    # half-spread alvo em bps do preco, regime normal
-    base_impact_currency: float = 0.02   # unidade de impacto permanente (ver _permanent_impact_unit)
-    daily_vol: float = 0.02         # vol diaria alvo (retorno), ~ blue-chip liquido B3
-    seconds_per_day: int = 23400    # sessao B3 (6h30)
-    n_days: int = 20
-    dt: float = 1.0
-    jump_rate_per_day: float = 0.2  # saltos raros no fundamental (fat tails)
+    daily_vol: float = 0.02          # vol diaria alvo (retorno) do FUNDAMENTAL, nao do mid observado
+    seconds_per_day: int = 23400
+    n_days: int = 40
+    jump_rate_per_day: float = 0.2
     jump_vol: float = 0.01
-    trade_size: float = 100.0       # lote constante, por simplicidade
+    base_order_size: float = 100.0
+    size_precision_kappa: float = 0.6
     intraday_vol_curve: Callable[[float], float] = default_intraday_u_shape
-    regimes: Dict[RegimeName, RegimeParams] = field(default_factory=lambda: {
-        REGIME_NORMAL: RegimeParams(REGIME_NORMAL, informed_arrival_rate=0.02,
-                                     noise_arrival_rate=0.05, signal_precision=0.55,
-                                     spread_multiplier=1.0),
-        REGIME_TOXIC: RegimeParams(REGIME_TOXIC, informed_arrival_rate=0.08,
-                                    noise_arrival_rate=0.05, signal_precision=0.75,
-                                    spread_multiplier=1.8),
-    })
+    lob: LOBConfig = field(default_factory=LOBConfig)
+    hawkes: HawkesParams = field(default_factory=default_hawkes_params)
+    base_rates: BaselineRates = field(default_factory=BaselineRates)
+    regimes: Dict[RegimeName, RegimeShockParams] = field(default_factory=default_regimes)
     switching: RegimeSwitching = field(default_factory=RegimeSwitching)
-
-    @property
-    def reference_informed_rate(self) -> float:
-        """Normaliza o impacto permanente pelo regime normal (ver _permanent_impact_unit)."""
-        return self.regimes[REGIME_NORMAL].informed_arrival_rate
 
 
 @dataclass(frozen=True)
@@ -96,12 +130,15 @@ class SimulatedTrade:
     price: float
     size: float
     aggressor_side: Side          # "buy" | "sell"  -- GROUND TRUTH
-    trader_type: TraderType       # "informed" | "noise"  -- GROUND TRUTH
-    regime: RegimeName            # "normal" | "toxic"  -- GROUND TRUTH
+    regime: RegimeName            # "normal" | "toxic"  -- GROUND TRUTH (agendamento, nao mais causal do impacto)
     mid_before: float
     mid_after: float
-    fundamental_at_trade: float   # F_t no instante do trade -- nao observavel num mercado real,
-                                   # exposto aqui apenas para validar o mecanismo do simulador
+    fundamental_at_trade: float
+    trader_type: str              # "informed" | "noise" -- bucket DERIVADO (top-quartil), descritivo
+    signal_precision: float       # GROUND TRUTH continuo (substitui o antigo flag binario)
+    mispricing_aligned: bool      # OBSERVADO pos-hoc: (compra) == (F_t >= mid_before), nao sorteado
+    order_id: int                 # agrupa fills do mesmo evento MB/MS que andou varios niveis
+    level_reached: int            # niveis andados a partir do touch (0 = so tocou o topo)
 
 
 @dataclass(frozen=True)
@@ -118,129 +155,177 @@ class Quote:
         return (self.ask - self.bid) / 2.0
 
 
+@dataclass(frozen=True)
+class DepthSnapshot:
+    timestamp: float
+    day: int
+    bid_volumes: np.ndarray
+    ask_volumes: np.ndarray
+
+
 @dataclass
 class SimulationResult:
     trades: List[SimulatedTrade]
     quotes: List[Quote]
-    fundamental: List[Tuple[float, int, float]]   # (timestamp, day, F_t), amostragem esparsa
+    fundamental: List[Tuple[float, int, float]]
     params: MarketParams
+    depth_snapshots: List[DepthSnapshot] = field(default_factory=list)
 
 
-def _permanent_impact_unit(params: MarketParams, regime: RegimeParams) -> float:
-    """Impacto permanente por trade informado (mecanismo estilo Glosten-Milgrom).
-
-    Nao e escolhido a dedo por regime: cresce com a informatividade do sinal
-    (2*signal_precision - 1, que vai a zero quando o sinal e ruido puro) e com a
-    intensidade de chegada informada relativa ao regime normal. Como o regime
-    toxico tem AMBOS maiores por construcao, o lambda efetivo do regime toxico
-    fica estruturalmente maior -- e exatamente o experimento natural que a Fase 3
-    (Kyle's lambda por regime) precisa, e a razao esta declarada aqui, nao
-    escondida como coincidencia.
-    """
-    informativeness = max(0.0, 2.0 * regime.signal_precision - 1.0)
-    intensity_factor = regime.informed_arrival_rate / params.reference_informed_rate
-    return params.base_impact_currency * informativeness * intensity_factor
+def _placement_probs(n_levels: int, decay: float = LIMIT_PLACEMENT_DECAY) -> np.ndarray:
+    probs = decay ** np.arange(n_levels)
+    return probs / probs.sum()
 
 
 def simulate_market(params: MarketParams, seed: Optional[int] = None) -> SimulationResult:
-    """Loop orientado a eventos (thinning por passo dt) que gera trades e quotes
-    com rotulo de verdade conhecido. Ver docstring do modulo para o mecanismo
-    permanente (informado) vs. transitorio (ruido, bid-ask bounce)."""
+    """Loop orientado a eventos (thinning de Hawkes, ver `hawkes.next_event`)
+    que gera trades e quotes com rotulo de verdade conhecido. Ver docstring
+    do modulo para o mecanismo de 3 canais que substitui o design antigo."""
     rng = np.random.default_rng(seed)
 
     trades: List[SimulatedTrade] = []
     quotes: List[Quote] = []
     fundamental: List[Tuple[float, int, float]] = []
+    depth_snapshots: List[DepthSnapshot] = []
 
-    dt = params.dt
-    heartbeat_seconds = 30.0
-    steps_per_heartbeat = max(1, int(heartbeat_seconds / dt))
+    placement_probs = _placement_probs(params.lob.n_levels)
+    informed_threshold = {
+        name: shock.precision_distribution.quantile(INFORMED_BUCKET_QUANTILE)
+        for name, shock in params.regimes.items()
+    }
+    hawkes_params_by_regime: Dict[RegimeName, HawkesParams] = {
+        name: scale_self_excitation(params.hawkes, shock.excitation_multiplier)
+        for name, shock in params.regimes.items()
+    }
 
+    order_id_counter = 0
     day_open = params.s0
 
     for day in range(params.n_days):
         f_t = day_open
-        m_t = day_open
+        lob = LimitOrderBook(params.lob, mid0=day_open, rng=rng)
+        hawkes_state = HawkesState(hawkes_params_by_regime[REGIME_NORMAL])
+
         regime_state: RegimeName = REGIME_NORMAL
         is_event_day = rng.random() < params.switching.event_day_probability
         event_start = params.switching.event_window_start_frac * params.seconds_per_day
         event_end = event_start + params.switching.event_window_duration_frac * params.seconds_per_day
 
-        n_steps = int(params.seconds_per_day / dt)
+        def effective_regime_at(t: float) -> RegimeName:
+            if is_event_day and event_start <= t < event_end:
+                return REGIME_TOXIC
+            return regime_state
+
+        t_prev = 0.0
+        last_bid, last_ask = lob.best_bid(), lob.best_ask()
         last_regime_recorded: Optional[RegimeName] = None
+        next_heartbeat = 0.0
 
-        for step in range(n_steps):
-            t = step * dt
-            tau = t / params.seconds_per_day
-            abs_ts = day * params.seconds_per_day + t
+        def record_quote_if_needed(t: float, regime_now: RegimeName, force: bool = False) -> None:
+            nonlocal last_bid, last_ask, last_regime_recorded, next_heartbeat
+            bid, ask = lob.best_bid(), lob.best_ask()
+            is_heartbeat = t >= next_heartbeat
+            if force or bid != last_bid or ask != last_ask or regime_now != last_regime_recorded or is_heartbeat:
+                quotes.append(Quote(timestamp=day * params.seconds_per_day + t, day=day,
+                                     bid=bid, ask=ask, mid=lob.mid(), regime=regime_now))
+                last_bid, last_ask, last_regime_recorded = bid, ask, regime_now
+            if is_heartbeat:
+                fundamental.append((day * params.seconds_per_day + t, day, f_t))
+                bid_vols, ask_vols = lob.snapshot()
+                depth_snapshots.append(DepthSnapshot(
+                    timestamp=day * params.seconds_per_day + t, day=day,
+                    bid_volumes=bid_vols, ask_volumes=ask_vols,
+                ))
+                next_heartbeat = t + HEARTBEAT_SECONDS
 
-            forced_toxic = is_event_day and (event_start <= t < event_end)
-            if not forced_toxic:
-                if regime_state == REGIME_NORMAL:
-                    if rng.random() < params.switching.p_normal_to_toxic * dt:
-                        regime_state = REGIME_TOXIC
-                else:
-                    if rng.random() < params.switching.p_toxic_to_normal * dt:
-                        regime_state = REGIME_NORMAL
-            effective_regime_name = REGIME_TOXIC if forced_toxic else regime_state
-            regime = params.regimes[effective_regime_name]
+        record_quote_if_needed(0.0, effective_regime_at(0.0), force=True)
+        fundamental.append((day * params.seconds_per_day, day, f_t))
 
+        while True:
+            tau = t_prev / params.seconds_per_day
             u = params.intraday_vol_curve(tau)
+            regime_now = effective_regime_at(t_prev)
+            shock = params.regimes[regime_now]
+
+            if hawkes_state.params is not hawkes_params_by_regime[regime_now]:
+                hawkes_state.params = hawkes_params_by_regime[regime_now]
+
+            tilt = aggregate_info_tilt(f_t, lob.mid(), shock.precision_distribution.mean(), shock.tilt_scale)
+            br = params.base_rates
+            base = [br.mb * u * tilt, br.ms * u / tilt, br.lb * u, br.ls * u, br.cb * u, br.cs * u]
+
+            result = next_event(hawkes_state, base, t_prev, params.seconds_per_day, rng)
+            if result is None:
+                break
+            t_event, event_type_idx = result
+            dt = t_event - t_prev
 
             sigma_step = (params.daily_vol / math.sqrt(params.seconds_per_day)) * u
-            z = rng.standard_normal()
-            f_t *= math.exp(sigma_step * math.sqrt(dt) * z - 0.5 * (sigma_step ** 2) * dt)
+            jump_rate_step = (params.jump_rate_per_day * shock.jump_rate_multiplier) / params.seconds_per_day
+            jump_vol_step = params.jump_vol * shock.jump_vol_multiplier
+            f_t = fundamental_step(f_t, sigma_step, jump_rate_step, jump_vol_step, dt, rng)
 
-            if rng.random() < params.jump_rate_per_day / params.seconds_per_day * dt:
-                jump = rng.standard_normal() * params.jump_vol
-                f_t *= math.exp(jump)
+            if not (is_event_day and event_start <= t_event < event_end):
+                if regime_state == REGIME_NORMAL:
+                    if rng.random() < 1.0 - math.exp(-params.switching.p_normal_to_toxic * dt):
+                        regime_state = REGIME_TOXIC
+                else:
+                    if rng.random() < 1.0 - math.exp(-params.switching.p_toxic_to_normal * dt):
+                        regime_state = REGIME_NORMAL
+            regime_at_event = effective_regime_at(t_event)
+            shock_at_event = params.regimes[regime_at_event]
+            abs_ts = day * params.seconds_per_day + t_event
 
-            def _quote_prices(mid: float) -> Tuple[float, float]:
-                half_spread = (params.base_spread_bps / 10000.0) * params.s0 / 2.0 * regime.spread_multiplier
-                return (_round_to_tick(mid - half_spread, params.tick_size),
-                        _round_to_tick(mid + half_spread, params.tick_size))
+            event_name = ("MB", "MS", "LB", "LS", "CB", "CS")[event_type_idx]
 
-            bid, ask = _quote_prices(m_t)
+            if event_name in ("MB", "MS"):
+                aggressor: Side = "buy" if event_name == "MB" else "sell"
+                precision = float(shock_at_event.precision_distribution.sample(rng, 1)[0])
+                size = draw_order_size(params.base_order_size, precision, params.size_precision_kappa, rng)
 
-            rate_informed = regime.informed_arrival_rate * u
-            rate_noise = regime.noise_arrival_rate * u
+                fixed_bid, fixed_ask = lob.best_bid(), lob.best_ask()
+                mid_before_order = lob.mid()
+                fills = lob.market_order(aggressor, size)
+                mid_after_order = lob.mid()
 
-            m_changed = False
+                order_id_counter += 1
+                mispricing_aligned = (aggressor == "buy") == (f_t >= mid_before_order)
+                trader_type = "informed" if precision >= informed_threshold[regime_at_event] else "noise"
 
-            if rng.random() < rate_informed * dt:
-                true_dir: Side = "buy" if f_t >= m_t else "sell"
-                side = true_dir if rng.random() < regime.signal_precision else _opposite(true_dir)
-                price = ask if side == "buy" else bid
-                mid_before = m_t
-                impact = _permanent_impact_unit(params, regime)
-                m_t = m_t + impact if side == "buy" else m_t - impact
-                trades.append(SimulatedTrade(
-                    timestamp=abs_ts, day=day, price=price, size=params.trade_size,
-                    aggressor_side=side, trader_type="informed", regime=effective_regime_name,
-                    mid_before=mid_before, mid_after=m_t, fundamental_at_trade=f_t,
-                ))
-                bid, ask = _quote_prices(m_t)
-                m_changed = True
+                for fill in fills:
+                    mid_before_fill = (fixed_bid + fill.price) / 2.0 if aggressor == "buy" else (fill.price + fixed_ask) / 2.0
+                    trades.append(SimulatedTrade(
+                        timestamp=abs_ts, day=day, price=fill.price, size=fill.volume,
+                        aggressor_side=aggressor, regime=regime_at_event,
+                        mid_before=mid_before_fill, mid_after=mid_after_order,
+                        fundamental_at_trade=f_t, trader_type=trader_type,
+                        signal_precision=precision, mispricing_aligned=mispricing_aligned,
+                        order_id=order_id_counter, level_reached=fill.level_idx,
+                    ))
 
-            if rng.random() < rate_noise * dt:
-                side = "buy" if rng.random() < 0.5 else "sell"
-                price = ask if side == "buy" else bid
-                trades.append(SimulatedTrade(
-                    timestamp=abs_ts, day=day, price=price, size=params.trade_size,
-                    aggressor_side=side, trader_type="noise", regime=effective_regime_name,
-                    mid_before=m_t, mid_after=m_t, fundamental_at_trade=f_t,
-                ))
+            elif event_name in ("LB", "LS"):
+                book_side = "bid" if event_name == "LB" else "ask"
+                volume = params.base_order_size * rng.lognormal(0.0, 0.3)
+                if rng.random() < _improve_probability(lob.spread(), params.tick_size):
+                    lob.improve(book_side, volume)
+                else:
+                    level_idx = int(rng.choice(params.lob.n_levels, p=placement_probs))
+                    lob.add_limit_order(book_side, level_idx, volume)
 
-            if m_changed or effective_regime_name != last_regime_recorded or step % steps_per_heartbeat == 0:
-                quotes.append(Quote(
-                    timestamp=abs_ts, day=day, bid=bid, ask=ask, mid=m_t,
-                    regime=effective_regime_name,
-                ))
-                last_regime_recorded = effective_regime_name
+            else:  # CB, CS
+                book_side = "bid" if event_name == "CB" else "ask"
+                bid_vols, ask_vols = lob.snapshot()
+                vols = bid_vols if book_side == "bid" else ask_vols
+                total = vols.sum()
+                if total > 1e-9:
+                    level_idx = int(rng.choice(params.lob.n_levels, p=vols / total))
+                    frac = rng.uniform(*CANCEL_FRACTION_RANGE)
+                    lob.cancel(book_side, level_idx, vols[level_idx] * frac)
 
-            if step % steps_per_heartbeat == 0:
-                fundamental.append((abs_ts, day, f_t))
+            record_quote_if_needed(t_event, regime_at_event)
+            t_prev = t_event
 
-        day_open = m_t
+        day_open = lob.mid()
 
-    return SimulationResult(trades=trades, quotes=quotes, fundamental=fundamental, params=params)
+    return SimulationResult(trades=trades, quotes=quotes, fundamental=fundamental,
+                             params=params, depth_snapshots=depth_snapshots)

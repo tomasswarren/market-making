@@ -56,36 +56,60 @@ pressas: dado de negócios e livro de ofertas tick-a-tick de um ativo
 líquido da B3 exigiria uma assinatura paga e, no caso do ProfitDLL, um
 terminal Profit Chart aberto e logado — infraestrutura que foge do escopo
 de um projeto de estudo. Em vez disso, construímos um **simulador de
-mercado sintético** (Fase 1) calibrado a fatos estilizados de uma blue-chip
-líquida da B3 (tick de R$0,01, spread-alvo de ~8bps, vol diária ~2%), com
-um mecanismo de geração de preço e fluxo de ordens inspirado exatamente nos
-mesmos papers que o projeto pretende validar (Kyle, Glosten-Milgrom).
+mercado sintético** (Fase 1): um livro de ofertas (LOB) completo de 10
+níveis de profundidade por lado, com fluxo de ordens gerado por processos
+de **Hawkes multivariados** (auto- e cross-excitação entre compra/venda a
+mercado, a limite e cancelamentos), calibrado a faixas plausíveis de uma
+blue-chip líquida da B3 (tick de R$0,01, ~30k trades/dia, vol diária de
+poucos por cento).
 
-### A ressalva de circularidade (leia isto antes de continuar)
+### A ressalva de circularidade — e como este projeto lida com ela
 
-Isso cria uma tensão que precisa ser nomeada **agora**, não descoberta como
-surpresa lá na Fase 6: se o simulador já é construído com lógica estilo
-Kyle/Glosten-Milgrom, então mostrar que "$\lambda$ de Kyle é positivo e
-maior em regime tóxico" nos dados sintéticos é, em grande parte,
-**tautológico** — o simulador foi desenhado para produzir exatamente esse
-resultado. Isso **não invalida o projeto**, mas muda o que ele
-legitimamente prova:
+Uma primeira versão deste simulador (mais simples: chegadas Poisson, um
+único knob `signal_precision` por regime que também determinava o impacto
+de preço por uma fórmula escrita à mão) caiu numa armadilha clássica: como
+o gerador já era construído com a própria equação de Kyle/Glosten-Milgrom
+embutida, "descobrir" que $\lambda$ de Kyle é positivo e maior em regime
+tóxico era, em grande parte, **tautológico** — o simulador tinha sido
+desenhado para produzir exatamente esse resultado. Isso foi identificado
+na revisão do projeto e motivou uma reconstrução completa do simulador
+(não só uma ressalva documentada) — é o design descrito acima e detalhado
+na Fase 1.
 
-> Este projeto valida os **estimadores** empíricos (Lee-Ready, regressão de
-> $\lambda$ de Kyle, decomposição de spread) — isto é, testa se eles
-> recuperam corretamente uma verdade **conhecida por construção** — e não a
-> **teoria econômica em si**, que não pode ser falseada por um ambiente
-> construído a partir dela mesma.
+A correção central foi separar três canais causais que a versão anterior
+colapsava numa única variável:
 
-Isso é um objetivo pedagógico legítimo por si só (será que o Lee-Ready
-erra? quanto? sob quais condições? o que acontece com $\lambda$ estimado
-quando o rótulo de agressor vem de um classificador imperfeito, não da
-verdade?) e tem uma vantagem que dado real jamais teria: como o simulador
-guarda o rótulo verdadeiro (`aggressor_side`, `trader_type`, `regime`) de
-cada trade, dá para medir a taxa de erro exata de cada estimador contra uma
-verdade conhecida — impossível com dado real, onde ninguém sabe o rótulo
-verdadeiro. A Fase 6 volta a essa ressalva e discute o que mudaria com dado
-real de B3.
+1. **Timing/clustering** — só o processo de Hawkes (auto- e
+   cross-excitação entre os 6 tipos de evento). Nunca condicionado a
+   informação: rajadas de atividade emergem da própria dinâmica do
+   processo pontual, não de um regime alternado manualmente.
+2. **Viés agregado de informação** — a única forma pela qual o valor
+   fundamental latente $F_t$ toca o motor é inclinando fracamente as
+   *taxas de chegada* relativas de compra/venda a mercado — nunca o preço
+   diretamente.
+3. **Impacto de preço** — 100% emergente: uma ordem agressiva anda níveis
+   reais do livro de ofertas, consumindo volume de fila de verdade. Não
+   existe mais nenhuma fórmula de impacto escrita à mão.
+
+Isso não elimina toda circularidade possível — o simulador continua sendo,
+no fim das contas, um modelo de como mercados funcionam, escrito por
+alguém que leu a mesma literatura que o livro cita. A diferença é que
+agora **nenhuma das quantidades medidas nas Fases 2–5 (taxa de erro do
+Lee-Ready, $\lambda$ de Kyle, decomposição de spread, P&L do backtest) é
+determinada por uma fórmula equivalente à que a estimará depois** — elas
+emergem da mecânica de matching de um livro de ofertas e de um processo de
+pontos, e podem, em princípio, sair "erradas" (sinal trocado, efeito nulo,
+ordem de grandeza inesperada). A Fase 1 mostra exatamente um caso desses: a
+calibração inicial dos choques de regime tóxico piorou o $\lambda$ medido
+em vez de melhorá-lo, e a calibração final foi ajustada em resposta a essa
+medição — não ao contrário.
+
+Como vantagem adicional que dado real jamais teria: o simulador guarda o
+rótulo verdadeiro (`aggressor_side`, `signal_precision`, `mispricing_aligned`,
+`regime`) de cada trade, então dá para medir a taxa de erro exata de cada
+estimador contra uma verdade conhecida — impossível com dado real, onde
+ninguém sabe o rótulo verdadeiro. A Fase 6 volta a essa discussão e detalha
+o que mudaria com dado real de B3.
 
 ## Estrutura do livro
 

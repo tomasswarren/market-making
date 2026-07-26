@@ -50,27 +50,26 @@ print(f"por tipo de trader: ruido={by_trader_type['noise']:.2%}  informado={by_t
 
 ![Taxa de erro por regime e por tipo de trader.](figures/fase2_erro_por_grupo.png)
 
-#### Achado: o simulador é "fácil demais" para o Lee-Ready — e isso é informativo
+#### Achado: erro baixo mas não nulo — e o regime tóxico erra *menos*, não mais
 
-A taxa de erro global (0,41%) é muito **menor** do que a literatura empírica
-reporta para dado real de bolsa (tipicamente 70–90% de acerto, ou seja,
-10–30% de erro). Isso não é bug — é uma consequência direta de uma
-simplificação deliberada do simulador: aqui, todo trade executa **exatamente**
-no bid ou no ask vigente, sem nenhuma defasagem entre o instante do trade e
-o instante em que a quote usada para classificá-lo foi observada. Dado
-real tem *reporting lag*, quotes que mudam no mesmo milissegundo do trade,
-liquidez oculta, e negociações a preços intermediários — tudo isso cria
-ambiguidade que o Lee-Ready frequentemente erra. O simulador, por
-construção, não tem quase nada disso.
+A taxa de erro global (2,51%) é muito **menor** do que a literatura
+empírica reporta para dado real de bolsa (tipicamente 70–90% de acerto, ou
+seja, 10–30% de erro), mas já não é o quase-zero do design antigo: agora
+que ordens a mercado realmente andam múltiplos níveis do book, um trade
+pode executar longe do mid vigente por múltiplos ticks, mas a defasagem
+entre o instante do trade e a última quote registrada (heartbeat de 30s
+mais atualizações por mudança de touch) ainda cria alguma ambiguidade
+residual. Dado real tem, além disso, *reporting lag*, liquidez oculta e
+negociações a preços intermediários que o simulador não modela.
 
-Isso é, em si, um resultado empírico válido: mostra que a dificuldade real
-do Lee-Ready não vem do algoritmo em si (que aqui, com dado "limpo", quase
-não erra), mas das imperfeições de reporting e liquidez do mercado real que
-o algoritmo não modela. A tabela por grupo reforça essa leitura: o erro é
-**zero** para trades de ruído e para regime normal, e só aparece (ainda
-pequeno, mas visivelmente maior) em trades **informados** e no regime
-**tóxico** — exatamente onde o mid se move mais rápido e a quote "vigente"
-tem maior chance de estar um passo atrás do trade.
+O resultado por grupo é o oposto do que a intuição sugeriria: o erro é
+**menor** no regime tóxico (1,41%) que no normal (2,55%). A explicação
+está na Fase 4: o regime tóxico tem spread **muito mais largo** (efetivo
+~0,36 vs. ~0,09 no normal) — com o bid e o ask mais afastados do mid, um
+trade que cruza qualquer um dos dois fica claramente de um lado ou do
+outro, tornando a regra de quote menos ambígua, não mais. A diferença
+informado/ruído (2,73% vs. 2,43%) é pequena e na direção esperada, mas não
+é o efeito dominante.
 
 ## Erro cresce perto do mid
 
@@ -91,9 +90,11 @@ determinante da taxa de erro do Lee-Ready.
 
 ## Conclusão da Fase 2
 
-O Lee-Ready recupera o rótulo verdadeiro quase perfeitamente neste
-ambiente sintético, e o pouco erro que existe concentra-se exatamente onde
-a teoria prevê (trades perto do mid, regime tóxico, fluxo informado). A
-Fase 3 usa os rótulos preditos aqui — em paralelo com o ground truth — para
-estimar o $\lambda$ de Kyle, e mostra que mesmo esse erro pequeno pode ter
-consequências desproporcionais quando a amostra é pequena.
+O Lee-Ready recupera o rótulo verdadeiro na grande maioria dos casos
+(97,5%) neste ambiente sintético, mas o padrão de onde ele erra não é o
+que a intuição ingênua prevê: spread mais largo (regime tóxico) reduz a
+ambiguidade perto do mid, não aumenta. A Fase 3 usa os rótulos preditos
+aqui — em paralelo com o ground truth — para estimar o $\lambda$ de Kyle, e
+mostra que, com amostra suficiente por regime, esse nível de erro **não**
+distorce a estimativa de forma prática — um resultado tranquilizador sobre
+a robustez do estimador, não um alarme.

@@ -13,7 +13,7 @@ from mm_acoes.backtest.synthetic_backtest import run_as_backtest
 # preenchido; k=1.5 do exemplo classico do paper daria um spread ~50x mais
 # largo que o mercado simulado e o dealer nunca seria tocado (ver exploracao
 # numerica que motivou esta escolha).
-FAST_PARAMS = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+FAST_PARAMS = MarketParams(seconds_per_day=3600, n_days=10)
 
 
 def test_backtest_smoke_runs_and_returns_finite_pnl():

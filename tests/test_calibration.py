@@ -50,7 +50,7 @@ def test_estimate_sigma_from_mid_recovers_known_daily_vol():
 
 
 def test_observed_fill_curve_smoke():
-    params = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+    params = MarketParams(seconds_per_day=3600, n_days=10)
     result = simulate_market(params, seed=51)
     delta, rate = observed_fill_curve(result.trades, params.seconds_per_day)
     assert len(delta) == len(rate)
@@ -58,7 +58,7 @@ def test_observed_fill_curve_smoke():
 
 
 def test_calibrate_as_params_returns_finite_sane_values():
-    params = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+    params = MarketParams(seconds_per_day=3600, n_days=10)
     result = simulate_market(params, seed=52)
     naive = ASParams(sigma=0.6, gamma=0.1, k=1.5, A=140.0, T=1.0)
 

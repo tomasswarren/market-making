@@ -14,7 +14,8 @@ def _trade(ts, side, size=100.0, regime="normal"):
     return SimulatedTrade(
         timestamp=ts, day=0, price=10.0, size=size, aggressor_side=side,
         trader_type="noise", regime=regime, mid_before=10.0, mid_after=10.0,
-        fundamental_at_trade=10.0,
+        fundamental_at_trade=10.0, signal_precision=0.5, mispricing_aligned=False,
+        order_id=0, level_reached=0,
     )
 
 
@@ -53,7 +54,7 @@ def test_bucket_by_time_aggregates_signed_flow_and_price_change():
 def test_estimate_lambda_by_regime_toxic_greater_than_normal_on_simulator_output():
     switching = RegimeSwitching(p_normal_to_toxic=2e-3, p_toxic_to_normal=5e-3,
                                  event_day_probability=0.0)
-    params = MarketParams(seconds_per_day=3600, n_days=40, dt=1.0, switching=switching)
+    params = MarketParams(seconds_per_day=3600, n_days=40, switching=switching)
     result = simulate_market(params, seed=41)
     lambdas = estimate_lambda_by_regime(result.trades, result.quotes, window_seconds=60, min_obs=5)
     assert "normal" in lambdas and "toxic" in lambdas
@@ -61,7 +62,7 @@ def test_estimate_lambda_by_regime_toxic_greater_than_normal_on_simulator_output
 
 
 def test_lambda_hat_sign_is_positive_on_simulator_output():
-    params = MarketParams(seconds_per_day=3600, n_days=10, dt=1.0)
+    params = MarketParams(seconds_per_day=3600, n_days=10)
     result = simulate_market(params, seed=42)
     buckets = bucket_by_time(result.trades, result.quotes, window_seconds=60)
     reg = estimate_kyle_lambda(buckets["price_change"].to_numpy(), buckets["signed_flow"].to_numpy())
