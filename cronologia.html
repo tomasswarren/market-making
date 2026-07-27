@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.38">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Cronologia – Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/quarto-nav/headroom.min.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./fase6_conclusao.html" rel="prev">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-9e3e5b9121e68b3f077afb32f2c64d95.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar floating quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./cronologia.html">Cronologia</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="./">Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</a> 
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Prefácio</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase1_simulador.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">O simulador de mercado sintético</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase2_lee_ready.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Quem iniciou o trade? Classificação de fluxo</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase3_kyle_lambda.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">O quanto o fluxo move o preço: <span class="math inline">\(\lambda\)</span> de Kyle</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase4_decomposicao_spread.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">De onde vem o spread</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase5_backtest_calibrado.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">O motor completo: calibração e backtest</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase6_conclusao.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Síntese</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cronologia.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Cronologia</span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#versão-1-um-simulador-circular" id="toc-versão-1-um-simulador-circular" class="nav-link active" data-scroll-target="#versão-1-um-simulador-circular">Versão 1: um simulador circular</a></li>
+  <li><a href="#reconstruindo-livro-de-ofertas-processos-de-hawkes" id="toc-reconstruindo-livro-de-ofertas-processos-de-hawkes" class="nav-link" data-scroll-target="#reconstruindo-livro-de-ofertas-processos-de-hawkes">Reconstruindo: livro de ofertas + processos de Hawkes</a></li>
+  <li><a href="#bugs-que-só-apareceram-em-escala-de-produção" id="toc-bugs-que-só-apareceram-em-escala-de-produção" class="nav-link" data-scroll-target="#bugs-que-só-apareceram-em-escala-de-produção">Bugs que só apareceram em escala de produção</a>
+  <ul class="collapse">
+  <li><a href="#o-spread-sem-freio" id="toc-o-spread-sem-freio" class="nav-link" data-scroll-target="#o-spread-sem-freio">O spread sem freio</a></li>
+  <li><a href="#amostra-de-regime-tóxico-pequena-demais" id="toc-amostra-de-regime-tóxico-pequena-demais" class="nav-link" data-scroll-target="#amostra-de-regime-tóxico-pequena-demais">Amostra de regime tóxico pequena demais</a></li>
+  <li><a href="#excitação-tóxica-que-piorava-o-sinal-não-melhorava" id="toc-excitação-tóxica-que-piorava-o-sinal-não-melhorava" class="nav-link" data-scroll-target="#excitação-tóxica-que-piorava-o-sinal-não-melhorava">Excitação tóxica que piorava o sinal, não melhorava</a></li>
+  <li><a href="#um-teste-bom-demais-para-qualquer-horizonte-fixo" id="toc-um-teste-bom-demais-para-qualquer-horizonte-fixo" class="nav-link" data-scroll-target="#um-teste-bom-demais-para-qualquer-horizonte-fixo">Um teste bom demais para qualquer horizonte fixo</a></li>
+  </ul></li>
+  <li><a href="#adições-de-realismo" id="toc-adições-de-realismo" class="nav-link" data-scroll-target="#adições-de-realismo">Adições de realismo</a></li>
+  <li><a href="#o-que-fica-de-fora-e-por-quê" id="toc-o-que-fica-de-fora-e-por-quê" class="nav-link" data-scroll-target="#o-que-fica-de-fora-e-por-quê">O que fica de fora — e por quê</a></li>
+  <li><a href="#changelog" id="toc-changelog" class="nav-link" data-scroll-target="#changelog">Changelog</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><span id="sec-cronologia" class="quarto-section-identifier">Cronologia</span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>Este capítulo é separado do argumento principal do livro de propósito: os Capítulos 1 a 6 apresentam o simulador e os resultados como eles são hoje, sem pedir ao leitor para acompanhar o processo de chegar lá. Mas esse processo — o que foi tentado, o que quebrou, como foi corrigido — é, por si só, uma lição de microestrutura computacional que vale contar. Este é o diário de bordo.</p>
+<section id="versão-1-um-simulador-circular" class="level2">
+<h2 class="anchored" data-anchor-id="versão-1-um-simulador-circular">Versão 1: um simulador circular</h2>
+<p>A primeira versão do simulador usava chegada de ordens Poisson (taxa constante, eventos independentes) e um único parâmetro <code>signal_precision</code> por regime que fazia dois trabalhos ao mesmo tempo: decidia a direção de cada trade informado (compra quando <code>sign(F_t - M_t) &gt; 0</code>, com probabilidade <code>signal_precision</code> de acertar) <strong>e</strong> determinava diretamente o tamanho do impacto permanente de preço, por uma fórmula escrita à mão que multiplicava a intensidade de chegada informada pela informatividade do sinal.</p>
+<p>O problema: essa fórmula de impacto era, essencialmente, a própria equação de Kyle/Glosten-Milgrom copiada para dentro do gerador de dados. Quando a análise “descobria” depois que <span class="math inline">\(\lambda\)</span> de Kyle era positivo e maior no regime tóxico, isso não era uma descoberta — era a fórmula sendo lida de volta. A revisão que identificou esse problema também notou que a razão medida entre <span class="math inline">\(\lambda_{tóxico}\)</span> e <span class="math inline">\(\lambda_{normal}\)</span> nessa versão chegava a <strong>~43x</strong>, um efeito grande demais para ser coincidência: era o tamanho do efeito que a fórmula garantia por construção, não uma medição.</p>
+</section>
+<section id="reconstruindo-livro-de-ofertas-processos-de-hawkes" class="level2">
+<h2 class="anchored" data-anchor-id="reconstruindo-livro-de-ofertas-processos-de-hawkes">Reconstruindo: livro de ofertas + processos de Hawkes</h2>
+<p>A correção não podia ser um ajuste na fórmula — precisava separar os canais causais que a v1 misturava. Uma revisão da literatura de simulação de microestrutura (zero-intelligence/Poisson, <em>queue-reactive</em> de Huang &amp; Rosenbaum 2015, processos de Hawkes multivariados de Bacry, Mastromatteo &amp; Muzy 2015, modelos multiagente completos) apontou o híbrido <em>queue-reactive</em> + Hawkes como o ponto de equilíbrio certo: um livro de ofertas real com 10 níveis de profundidade, fluxo de ordens gerado por um processo de Hawkes de 6 dimensões, e uma separação explícita de três canais — timing (só Hawkes, nunca condicionado a informação), viés agregado de informação (um tilt fraco nas taxas de chegada, nunca no preço), e impacto de preço (100% emergente da mecânica de matching). Essa é a arquitetura descrita no Capítulo 1.</p>
+</section>
+<section id="bugs-que-só-apareceram-em-escala-de-produção" class="level2">
+<h2 class="anchored" data-anchor-id="bugs-que-só-apareceram-em-escala-de-produção">Bugs que só apareceram em escala de produção</h2>
+<p>Testes unitários em simulações curtas (algumas centenas a poucos milhares de segundos) passaram sem problema. Três coisas só quebraram quando a simulação rodou na escala canônica do livro (30 dias de sessão completa, 23.400 segundos cada).</p>
+<section id="o-spread-sem-freio" class="level3">
+<h3 class="anchored" data-anchor-id="o-spread-sem-freio">O spread sem freio</h3>
+<p>A primeira versão do motor LOB+Hawkes não tinha nenhuma força puxando o spread de volta a um nível razoável. Uma ordem a limite ou juntava volume a um nível existente, ou apertava o spread com uma probabilidade <strong>fixa</strong> (15%). Como esgotar um nível (ordem a mercado, cancelamento total) só <em>afasta</em> o touch, e apertar só acontecia com probabilidade constante independente de quão largo o spread já estava, o spread fazia um passeio aleatório sem limite inferior de correção. Numa sessão completa de 6h30, o spread médio medido foi de <strong>3.383 bps</strong> — mais de 30% do preço, um resultado absurdo que só apareceu ao rodar a escala completa, nunca nos testes curtos.</p>
+<p>A correção, descrita no Capítulo 1, foi tornar a probabilidade de apertar o spread <strong>crescente com o spread atual</strong> — uma força de reversão realista (spreads anormalmente largos atraem liquidez agressiva de verdade) que também resolve o problema de estabilidade. Depois da correção, o spread médio da mesma configuração caiu para a faixa de 25-45 bps, oscilando em torno de um equilíbrio dinâmico em vez de explodir.</p>
+</section>
+<section id="amostra-de-regime-tóxico-pequena-demais" class="level3">
+<h3 class="anchored" data-anchor-id="amostra-de-regime-tóxico-pequena-demais">Amostra de regime tóxico pequena demais</h3>
+<p>Com a calibração inicial de frequência de regime tóxico (evento agendado tipo Copom ~1x por mês, janela de 5% do dia), o regime tóxico ocupava menos de 1% do fluxo de trades. Isso deixava a Fase 3 (comparação de <span class="math inline">\(\lambda\)</span> por regime) com apenas 55-80 janelas de 60 segundos em regime tóxico — amostra pequena o suficiente para que a razão <span class="math inline">\(\lambda_{tóxico}/\lambda_{normal}\)</span> trocasse de sinal entre seeds diferentes (testado em 4 seeds: razões de 0,78x, 1,54x, 0,79x, e outra vez próxima de 1x — inconsistente, com <span class="math inline">\(t\)</span>-estatística do regime tóxico na faixa de 2,7 a 5,7, fraca demais para confiar). Aumentar a frequência e a duração da janela de evento (de ~1x/mês para ~1x a cada 10 dias, de 5% para 15% da sessão) elevou a amostra para ~350 janelas tóxicas, com <span class="math inline">\(t\)</span>-estatística na faixa de 7 a 9 e razão consistentemente acima de 1x em todas as seeds testadas depois da mudança.</p>
+</section>
+<section id="excitação-tóxica-que-piorava-o-sinal-não-melhorava" class="level3">
+<h3 class="anchored" data-anchor-id="excitação-tóxica-que-piorava-o-sinal-não-melhorava">Excitação tóxica que piorava o sinal, não melhorava</h3>
+<p>Uma tentativa inicial de calibração fazia o regime tóxico também aumentar a auto-excitação do processo de Hawkes (mais clustering de eventos) e os saltos do fundamental (mais nervosismo de preço) — a intuição sendo “regime tóxico = mercado mais agitado em todos os sentidos”. O resultado medido foi o oposto do esperado: aumentar a auto-excitação <strong>reduziu</strong> a razão <span class="math inline">\(\lambda_{tóxico}/\lambda_{normal}\)</span> em vez de aumentá-la. A razão, uma vez investigada: auto-excitação é <strong>direção-agnóstica</strong> — uma rajada de compras a mercado pode começar por puro acaso e se autorreforçar, não necessariamente na direção informacionalmente correta. Amplificar isso só acrescenta ruído direcional. Um fundamental mais nervoso, por sua vez, faz o alvo que o mecanismo de viés informacional persegue se mover mais rápido do que esse mecanismo consegue acompanhar, reduzindo a taxa de alinhamento observada entre o lado do trade e o sinal de mispricing.</p>
+<p>A calibração final (usada em todo o livro) abandonou os dois canais que pioravam o resultado e manteve só o que funcionava: a distribuição de precisão de sinal do regime tóxico (Beta com média ~0,95, contra ~0,67 no normal) e um tilt mais sensível a pequenos desalinhamentos de preço — sem tocar auto-excitação ou saltos do fundamental. O resultado é um efeito menor em magnitude (~1,08-1,09x, não uma ordem de grandeza) mas consistente entre seeds e estatisticamente robusto.</p>
+</section>
+<section id="um-teste-bom-demais-para-qualquer-horizonte-fixo" class="level3">
+<h3 class="anchored" data-anchor-id="um-teste-bom-demais-para-qualquer-horizonte-fixo">Um teste bom demais para qualquer horizonte fixo</h3>
+<p>O teste que comparava price impact médio entre trades do bucket “informado” e “ruído” — herdado do desenho original em torno de um horizonte fixo de 30 segundos — passou a falhar de forma inconsistente depois da reconstrução: a diferença entre os dois grupos, naquele horizonte, tinha magnitude da ordem do próprio ruído de amostragem. A investigação (comparando o mesmo cálculo em horizontes de 0,5 a 60 segundos) mostrou que o sinal informado &gt; ruído aparece de forma confiável em horizontes muito curtos (1-2 segundos) e se dissolve — às vezes até inverte — a partir de ~10 segundos, porque o motor LOB+Hawkes tem cadência de eventos rápida o suficiente (~1 evento/segundo) para que dezenas de outros eventos aconteçam dentro de uma janela de 30 segundos, diluindo o efeito específico de um trade. A correção não foi ajustar o teste para passar — foi trocar a comparação por uma mais robusta (tamanho médio de ordem informada vs.&nbsp;de ruído, uma consequência direta e determinística do desenho de <code>draw_order_size</code>) e mover a validação do mecanismo de impacto para uma checagem agregada sobre centenas de ordens (a concavidade impacto-vs-tamanho, ver Capítulo 1), que não sofre do mesmo problema de horizonte.</p>
+</section>
+</section>
+<section id="adições-de-realismo" class="level2">
+<h2 class="anchored" data-anchor-id="adições-de-realismo">Adições de realismo</h2>
+<p>Depois que o mecanismo central estava estável, duas lacunas de realismo identificadas numa revisão foram endereçadas: (1) <strong>defasagem de disseminação de quote</strong> — antes, uma quote ficava publicamente visível no mesmo instante em que o book realmente mudava, o que tornava a classificação de Lee-Ready (Capítulo 2) artificialmente fácil; agora cada quote carrega um <code>publish_timestamp</code> com uma latência sorteada (média de meio segundo), e o Lee-Ready usa esse campo, não o timestamp verdadeiro; (2) <strong>liquidez oculta (iceberg)</strong> — parte das ordens a limite agora mostram só uma fração do volume publicamente, com o resto revelado gradualmente conforme a fatia visível se esgota, um fato real de mercados eletrônicos que nenhuma versão anterior modelava.</p>
+<p>Nessa mesma passada, o backtest da Fase 5 ganhou métricas de risco (Sharpe, Sortino, max drawdown, Calmar) além do P&amp;L bruto que reportava antes — sem elas, “o motor calibrado ganhou R$26 mil” não distinguia uma estratégia genuinamente melhor de uma que só teve mais sorte.</p>
+</section>
+<section id="o-que-fica-de-fora-e-por-quê" class="level2">
+<h2 class="anchored" data-anchor-id="o-que-fica-de-fora-e-por-quê">O que fica de fora — e por quê</h2>
+<p>Dois itens de realismo adicional foram identificados mas não implementados nesta versão, por aumentarem o escopo de engenharia de forma desproporcional ao que a versão atual do livro precisa:</p>
+<ul>
+<li><strong>Leilão de abertura/fechamento</strong>: a B3 (como a maioria das bolsas) não opera como continuous double auction nos primeiros e últimos minutos da sessão — usa um mecanismo de leilão com preço de equilíbrio único. Implementar isso mudaria a curva U-shape intradiária de “assumida por fórmula” para “comportamento emergente do mecanismo de leilão” — uma melhoria genuína, mas que exige um motor de matching estruturalmente diferente (batch clearing, não consumo contínuo de fila) só para os primeiros/últimos minutos de cada dia.</li>
+<li><strong>Agentes de mercado heterogêneos</strong>: hoje, informatividade é um contínuo (<code>signal_precision</code>) sem agentes individuais com estratégia própria. Um passo natural seguinte seria modelar tipos explícitos de participante — um market maker passivo competindo, um arbitrador estatístico reagindo ao desvio do mid de um valor de referência — cada um com sua própria função objetivo. Isso expande o escopo de “sinal contínuo” para “múltiplos agentes com estado e estratégia próprios”, uma mudança de arquitetura maior que qualquer item já implementado.</li>
+</ul>
+<p>Ambos ficam como candidatos naturais para uma próxima passada deste projeto, ou para a próxima fase da série (mercados com risco multidimensional, onde a fidelidade do mecanismo de geração de dados importa ainda mais).</p>
+</section>
+<section id="changelog" class="level2">
+<h2 class="anchored" data-anchor-id="changelog">Changelog</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mudança</th>
+<th>Motivação</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Simulador Poisson + <code>signal_precision</code> binário (v1)</td>
+<td>Primeira versão funcional, mecanismo simples</td>
+</tr>
+<tr class="even">
+<td>Reconstrução: LOB de 10 níveis + Hawkes 6D</td>
+<td>v1 identificada como circular (impacto = fórmula de Kyle copiada)</td>
+</tr>
+<tr class="odd">
+<td>Força de reversão de spread dependente do spread atual</td>
+<td>Spread divergia sem limite em escala de produção (3.383 bps medido)</td>
+</tr>
+<tr class="even">
+<td>Janela de evento tóxico mais frequente e mais longa</td>
+<td>Amostra de regime tóxico pequena demais para <span class="math inline">\(\lambda\)</span> estável entre seeds</td>
+</tr>
+<tr class="odd">
+<td>Calibração de regime tóxico restrita ao canal de precisão de sinal</td>
+<td>Auto-excitação e saltos do fundamental pioravam o sinal em vez de melhorá-lo</td>
+</tr>
+<tr class="even">
+<td>Horizonte de decomposição de spread reduzido (30s → 2s)</td>
+<td>Cadência de eventos do novo motor dilui efeitos em horizontes longos</td>
+</tr>
+<tr class="odd">
+<td><code>publish_timestamp</code> (defasagem de disseminação de quote)</td>
+<td>Lee-Ready artificialmente fácil sem latência de feed</td>
+</tr>
+<tr class="even">
+<td>Liquidez oculta (iceberg) no livro de ofertas</td>
+<td>Lacuna de realismo identificada em revisão</td>
+</tr>
+<tr class="odd">
+<td>Métricas de risco no backtest (Sharpe/Sortino/drawdown/Calmar)</td>
+<td>P&amp;L bruto não distingue estratégia robusta de sortuda</td>
+</tr>
+</tbody>
+</table>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="./fase6_conclusao.html" class="pagination-link" aria-label="Síntese">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Síntese</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

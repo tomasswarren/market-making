@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.38">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>1&nbsp; O simulador de mercado sintético – Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/quarto-nav/headroom.min.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./fase2_lee_ready.html" rel="next">
+<link href="./index.html" rel="prev">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-9e3e5b9121e68b3f077afb32f2c64d95.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar floating quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./fase1_simulador.html"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">O simulador de mercado sintético</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="./">Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</a> 
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Prefácio</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase1_simulador.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">O simulador de mercado sintético</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase2_lee_ready.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Quem iniciou o trade? Classificação de fluxo</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase3_kyle_lambda.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">O quanto o fluxo move o preço: <span class="math inline">\(\lambda\)</span> de Kyle</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase4_decomposicao_spread.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">De onde vem o spread</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase5_backtest_calibrado.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">O motor completo: calibração e backtest</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase6_conclusao.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Síntese</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cronologia.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cronologia</span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#o-livro-de-ofertas" id="toc-o-livro-de-ofertas" class="nav-link active" data-scroll-target="#o-livro-de-ofertas"><span class="header-section-number">1.1</span> O livro de ofertas</a>
+  <ul class="collapse">
+  <li><a href="#liquidez-oculta" id="toc-liquidez-oculta" class="nav-link" data-scroll-target="#liquidez-oculta"><span class="header-section-number">1.1.1</span> Liquidez oculta</a></li>
+  </ul></li>
+  <li><a href="#o-fluxo-de-ordens-processos-de-hawkes" id="toc-o-fluxo-de-ordens-processos-de-hawkes" class="nav-link" data-scroll-target="#o-fluxo-de-ordens-processos-de-hawkes"><span class="header-section-number">1.2</span> O fluxo de ordens: processos de Hawkes</a></li>
+  <li><a href="#onde-a-informação-entra-e-onde-ela-não-pode-entrar" id="toc-onde-a-informação-entra-e-onde-ela-não-pode-entrar" class="nav-link" data-scroll-target="#onde-a-informação-entra-e-onde-ela-não-pode-entrar"><span class="header-section-number">1.3</span> Onde a informação entra — e onde ela não pode entrar</a></li>
+  <li><a href="#calibração-e-validação" id="toc-calibração-e-validação" class="nav-link" data-scroll-target="#calibração-e-validação"><span class="header-section-number">1.4</span> Calibração e validação</a></li>
+  <li><a href="#validação-contra-fatos-estilizados-reais" id="toc-validação-contra-fatos-estilizados-reais" class="nav-link" data-scroll-target="#validação-contra-fatos-estilizados-reais"><span class="header-section-number">1.5</span> Validação contra fatos estilizados reais</a></li>
+  <li><a href="#uma-prévia-do-motor-de-cotação" id="toc-uma-prévia-do-motor-de-cotação" class="nav-link" data-scroll-target="#uma-prévia-do-motor-de-cotação"><span class="header-section-number">1.6</span> Uma prévia do motor de cotação</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><span id="sec-fase1" class="quarto-section-identifier"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">O simulador de mercado sintético</span></span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>Este capítulo constrói o mercado que todos os outros vão analisar: um livro de ofertas com profundidade real e um fluxo de ordens gerado por processos estocásticos que capturam propriedades genuínas de mercados eletrônicos — não uma série de preços aleatória com ruído em cima. O código completo está em <a href="../src/mm_acoes/data/lob.py"><code>data/lob.py</code></a>, <a href="../src/mm_acoes/data/hawkes.py"><code>data/hawkes.py</code></a>, <a href="../src/mm_acoes/data/signals.py"><code>data/signals.py</code></a> e <a href="../src/mm_acoes/data/regimes.py"><code>data/regimes.py</code></a>, orquestrados por <a href="../src/mm_acoes/data/simulator.py"><code>data/simulator.py</code></a>.</p>
+<section id="o-livro-de-ofertas" class="level2" data-number="1.1">
+<h2 data-number="1.1" class="anchored" data-anchor-id="o-livro-de-ofertas"><span class="header-section-number">1.1</span> O livro de ofertas</h2>
+<p>Um livro de ofertas real tem múltiplos níveis de preço de cada lado (bid e ask), cada um com uma fila de volume esperando execução. Seguimos a convenção <em>queue-reactive</em> de Huang &amp; Rosenbaum (2015): cada nível guarda um volume <strong>agregado</strong> (sem rastrear ordens individuais dentro da fila), com 10 níveis de profundidade rastreados por lado, indexados relativos ao <em>touch</em> (o melhor preço) de cada lado.</p>
+<p>O touch se move de duas formas. Quando o nível 0 esgota — uma ordem a mercado consome toda a fila ali, ou um cancelamento total a esvazia — a janela desliza, afastando o touch do centro do book e revelando um novo nível mais profundo. Quando uma ordem a limite chega agressiva o suficiente para postar um preço melhor que o touch atual, ela <strong>aperta</strong> o spread em 1 tick. Sem nenhuma força puxando o spread de volta, porém, essas duas dinâmicas juntas fazem o spread caminhar aleatoriamente sem limite: cada esgotamento afasta o preço, e nada garante compensação. A correção é realista, não só técnica: a probabilidade de uma ordem a limite apertar o spread cresce com o spread atual —</p>
+<p><span class="math display">\[
+p_{\text{aperta}}(\text{spread}) = \min\!\left(0{,}9,\; \max\!\left(0{,}03,\; 0{,}25 \cdot \frac{\text{spread}}{\text{tick} \cdot 1}\right)\right)
+\]</span></p>
+<p>um spread anormalmente largo atrai mais liquidez agressiva — exatamente o que dealers e HFTs fazem de verdade ao ver uma oportunidade de capturar edge. Essa força de reversão mantém o spread num equilíbrio dinâmico em vez de um passeio aleatório sem limite.</p>
+<section id="liquidez-oculta" class="level3" data-number="1.1.1">
+<h3 data-number="1.1.1" class="anchored" data-anchor-id="liquidez-oculta"><span class="header-section-number">1.1.1</span> Liquidez oculta</h3>
+<p>Parte das ordens a limite reais em mercados eletrônicos são <em>iceberg</em>: só uma fração do volume postado fica visível para qualquer participante; o resto é uma reserva oculta que só se revela quando a fatia visível se esgota. Modelamos isso diretamente: com alguma probabilidade, uma ordem a limite recém-chegada tem só 10–40% do seu volume mostrado no book público (o que <code>queue_volume</code> reporta — fiel ao que qualquer feed de mercado real mostraria); o resto é reserva oculta associada àquele nível. Quando uma ordem a mercado esgota a fatia visível de um nível e ainda há reserva oculta ali, ela é revelada de uma vez, e a ordem a mercado continua consumindo no <strong>mesmo</strong> nível de preço — o touch só anda quando visível e oculto se esgotam juntos. Isso significa que a profundidade que qualquer observador vê no book <strong>subestima sistematicamente</strong> quanto volume realmente é preciso para mover o preço — um viés real de dado de mercado observável, reproduzido aqui de propósito.</p>
+</section>
+</section>
+<section id="o-fluxo-de-ordens-processos-de-hawkes" class="level2" data-number="1.2">
+<h2 data-number="1.2" class="anchored" data-anchor-id="o-fluxo-de-ordens-processos-de-hawkes"><span class="header-section-number">1.2</span> O fluxo de ordens: processos de Hawkes</h2>
+<p>O jeito mais simples de gerar chegada de ordens é um processo de Poisson: eventos independentes, taxa constante. Mercados reais não funcionam assim — ordens chegam em rajadas. Um grande comprador frequentemente fatia uma ordem em várias menores; uma ordem agressiva que consome um lado do book provoca reação do lado oposto (reposição de liquidez, cancelamentos de reprecificação). Um <strong>processo de Hawkes</strong> captura isso: a intensidade de chegada de um tipo de evento aumenta temporariamente depois de cada ocorrência (auto-excitação) e pode aumentar a intensidade de outros tipos de evento também (cross-excitação), decaindo de volta à taxa base com o tempo:</p>
+<p><span class="math display">\[
+\lambda_i(t) = \mu_i(t) + \sum_{j} \sum_{t_k &lt; t} \alpha_{ij}\, e^{-\beta_j (t - t_k)}
+\]</span></p>
+<p>Modelamos 6 tipos de evento: compra e venda a mercado (MB, MS), compra e venda a limite (LB, LS), cancelamento de compra e de venda (CB, CS). A matriz de excitação <span class="math inline">\(\alpha\)</span> segue o consenso qualitativo da literatura (Bacry, Mastromatteo &amp; Muzy, 2015): auto-excitação forte na diagonal (clustering/order splitting); MB (que consome o lado ask) excita LS e CB — reposição de liquidez no ask e reprecificação no bid, o mecanismo de resiliência de um book real; MB e MS se excitam mutuamente, mais fraco que a auto-excitação — fluxo agressivo de ambos os lados tende a se aglomerar em períodos de alta atividade. As magnitudes exatas são plausíveis, não calibradas contra dado real de B3 (decisão de dado 100% sintético do projeto) — mas o <strong>sinal</strong> de cada entrada da matriz vem da literatura empírica de order flow, não de uma escolha arbitrária.</p>
+<p>Simular um processo de Hawkes exige mais cuidado que amostrar de uma distribuição fixa, porque a intensidade muda a cada evento aceito. O algoritmo de <em>thinning</em> de Ogata resolve isso: propõe um candidato a partir de um limitante superior (a intensidade total no instante atual, que só decai entre eventos), aceita com probabilidade proporcional à intensidade real no instante do candidato, e repete se rejeitado.</p>
+</section>
+<section id="onde-a-informação-entra-e-onde-ela-não-pode-entrar" class="level2" data-number="1.3">
+<h2 data-number="1.3" class="anchored" data-anchor-id="onde-a-informação-entra-e-onde-ela-não-pode-entrar"><span class="header-section-number">1.3</span> Onde a informação entra — e onde ela não pode entrar</h2>
+<p>Um trade que carrega informação sobre o valor “verdadeiro” do ativo é o mecanismo central por trás de Glosten &amp; Milgrom (1985): mesmo sem nenhum custo de processamento ou de inventário, o simples fato de que compradores informados só compram quando o valor verdadeiro é alto (e vice-versa) faz um market maker racional mover bid e ask depois de cada trade — ele está atualizando sua crença, não reagindo a posição. Nosso simulador tem um valor fundamental latente <span class="math inline">\(F_t\)</span> (um processo de jump-diffusion, nunca observado diretamente por ninguém) e um mid observado <span class="math inline">\(M_t\)</span> que só se move <strong>permanentemente</strong> quando um trade “revela” um pedaço da diferença entre eles.</p>
+<p>A parte que importa para não repetir o erro mais comum de simuladores de microestrutura: separar <strong>quando</strong> um trade acontece de <strong>quanto ele sabe</strong>. Se as duas coisas vierem do mesmo mecanismo — um flag “informado” que determina simultaneamente a direção certa e o tamanho do impacto — qualquer coisa que o resto do livro “descubra” sobre essa relação é garantida por construção, não uma medição real. Aqui, elas vêm de processos diferentes:</p>
+<ol type="1">
+<li><strong>Quando</strong>: só o Hawkes — nunca condicionado a informação. Rajadas de atividade emergem da dinâmica do processo pontual.</li>
+<li><strong>Quanto sabe</strong>: cada ordem a mercado carrega uma precisão de sinal <span class="math inline">\(p \in [0{,}5, 1{,}0]\)</span> sorteada de uma distribuição Beta (um contínuo, não um flag binário informado/ruído) — mais próximo do continuum original de Kyle (1985) do que de uma dicotomia. Essa precisão entra no sistema de duas formas, e só de duas: ela infla ou reduz o <strong>tamanho</strong> da ordem (conviccão maior, ordem maior — o único canal causal entre precisão e impacto, via quanto volume a ordem realmente consome do book), e ela contribui a um viés fraco e agregado nas <em>taxas</em> de MB vs. MS na direção de <span class="math inline">\(\text{sign}(F_t - M_t)\)</span> — nunca no preço diretamente.</li>
+</ol>
+<p>O impacto de preço em si é 100% emergente: uma ordem grande anda mais níveis do book, produz mais impacto — a relação entre tamanho e impacto é uma <strong>saída</strong> do motor, não uma fórmula de entrada.</p>
+</section>
+<section id="calibração-e-validação" class="level2" data-number="1.4">
+<h2 data-number="1.4" class="anchored" data-anchor-id="calibração-e-validação"><span class="header-section-number">1.4</span> Calibração e validação</h2>
+<div id="a4337eb3" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.data.persistence <span class="im">import</span> load_simulation</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.data.regimes <span class="im">import</span> REGIME_TOXIC</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>DATA_DIR <span class="op">=</span> Path(<span class="st">"../data/raw/sim_default"</span>)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>simulation <span class="op">=</span> load_simulation(DATA_DIR)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>params <span class="op">=</span> simulation.params</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>n_trades <span class="op">=</span> <span class="bu">len</span>(simulation.trades)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>n_informed <span class="op">=</span> <span class="bu">sum</span>(<span class="dv">1</span> <span class="cf">for</span> t <span class="kw">in</span> simulation.trades <span class="cf">if</span> t.trader_type <span class="op">==</span> <span class="st">"informed"</span>)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>n_toxic <span class="op">=</span> <span class="bu">sum</span>(<span class="dv">1</span> <span class="cf">for</span> t <span class="kw">in</span> simulation.trades <span class="cf">if</span> t.regime <span class="op">==</span> REGIME_TOXIC)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>avg_spread_bps <span class="op">=</span> <span class="bu">sum</span>((q.ask <span class="op">-</span> q.bid) <span class="op">/</span> q.mid <span class="op">*</span> <span class="dv">10000</span> <span class="cf">for</span> q <span class="kw">in</span> simulation.quotes) <span class="op">/</span> <span class="bu">len</span>(simulation.quotes)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>mean_precision <span class="op">=</span> <span class="bu">sum</span>(t.signal_precision <span class="cf">for</span> t <span class="kw">in</span> simulation.trades) <span class="op">/</span> n_trades</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>mean_aligned <span class="op">=</span> <span class="bu">sum</span>(t.mispricing_aligned <span class="cf">for</span> t <span class="kw">in</span> simulation.trades) <span class="op">/</span> n_trades</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"dias simulados: </span><span class="sc">{</span>params<span class="sc">.</span>n_days<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"trades totais: </span><span class="sc">{</span>n_trades<span class="sc">}</span><span class="ss"> (</span><span class="sc">{</span>n_trades <span class="op">/</span> params<span class="sc">.</span>n_days<span class="sc">:.0f}</span><span class="ss">/dia)"</span>)</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"fracao bucket 'informado' (top-quartil de precisao): </span><span class="sc">{</span>n_informed <span class="op">/</span> n_trades<span class="sc">:.1%}</span><span class="ss">"</span>)</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"fracao em regime toxico: </span><span class="sc">{</span>n_toxic <span class="op">/</span> n_trades<span class="sc">:.1%}</span><span class="ss">"</span>)</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"spread medio cotado: </span><span class="sc">{</span>avg_spread_bps<span class="sc">:.2f}</span><span class="ss"> bps"</span>)</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"precisao media de sinal: </span><span class="sc">{</span>mean_precision<span class="sc">:.3f}</span><span class="ss">"</span>)</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"taxa de alinhamento com mispricing: </span><span class="sc">{</span>mean_aligned<span class="sc">:.1%}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>dias simulados: 30
+trades totais: 370498 (12350/dia)
+fracao bucket 'informado' (top-quartil de precisao): 25.9%
+fracao em regime toxico: 2.4%
+spread medio cotado: 30.70 bps
+precisao media de sinal: 0.676
+taxa de alinhamento com mispricing: 61.1%</code></pre>
+</div>
+</div>
+<p>Alguns desses números merecem leitura, não só registro. O spread médio (~31 bps) é mais largo do que uma blue-chip B3 real (que teria algo perto de 8 bps) — consequência direta de deixar o spread emergir da força de reversão do book em vez de mirar um alvo por fórmula: o preço honesto de não circularidade é um número que sai um pouco pior que o “ideal”. A precisão média de sinal (0,68) fica perto do meio da faixa <code>[0,5, 1,0]</code> porque o regime tóxico (onde a precisão média sobe para perto de 0,95) é raro (2,4% do fluxo) — a média geral fica dominada pelo regime normal. A taxa de alinhamento com o mispricing (61%) é a estatística mais informativa deste bloco: ela mede, <em>observando</em> (não sorteando) se o lado de cada ordem informada bateu com o sinal de <span class="math inline">\(F_t - M_t\)</span> naquele instante — 61% é bem acima de 50% (haveria zero informação) e bem abaixo de 100% (não é um oráculo) — exatamente o meio-termo realista que motiva a literatura de seleção adversa.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase1_mid_e_tape.png" class="img-fluid figure-img"></p>
+<figcaption>Dia 0: mid, faixa bid-ask (regiões tóxicas sombreadas em vermelho) e tape de trades coloridos pelo bucket derivado de <code>signal_precision</code>.</figcaption>
+</figure>
+</div>
+<p>O painel de cima mostra o mid caminhando com a faixa bid-ask acompanhando de perto — a força de reversão do spread mantendo a distância entre bid e ask razoavelmente estável, sem os saltos extremos que uma janela sem força de reversão produziria. O painel de baixo mostra o tape de trades: note que trades do bucket “informado” (vermelho) e “ruído” (azul) aparecem intercalados nos mesmos níveis de preço — como esperado, já que ambos executam contra o mesmo bid/ask vigente no instante em que chegam.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase1_heatmap_profundidade.png" class="img-fluid figure-img"></p>
+<figcaption>Volume por nível de profundidade (0 = touch), lado ask (vermelho) e bid (azul), dia 0. As faixas mais escuras são rajadas de reposição de liquidez após um esgotamento — a assinatura visual da auto-excitação do Hawkes.</figcaption>
+</figure>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase1_histograma_precisao.png" class="img-fluid figure-img"></p>
+<figcaption>Distribuição de <code>signal_precision</code> por regime — um contínuo, não dois valores fixos.</figcaption>
+</figure>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase1_regime_e_ushape.png" class="img-fluid figure-img"></p>
+<figcaption>Esquerda: trades por regime (o regime tóxico é raro por construção). Direita: curva U-shape intradiária que escala tanto a volatilidade do fundamental quanto as taxas de chegada de ordens — mais atividade perto da abertura e do fechamento, fato estilizado real de bolsas de ações.</figcaption>
+</figure>
+</div>
+</section>
+<section id="validação-contra-fatos-estilizados-reais" class="level2" data-number="1.5">
+<h2 data-number="1.5" class="anchored" data-anchor-id="validação-contra-fatos-estilizados-reais"><span class="header-section-number">1.5</span> Validação contra fatos estilizados reais</h2>
+<p>A pergunta que mais importa para julgar se este simulador tem alguma aderência à realidade não é “ele reproduz Kyle/Glosten-Milgrom?” (ele foi desenhado com essa lógica, então isso seria quase tautológico) — é “ele reproduz regularidades empíricas <strong>documentadas em mercados reais</strong> que ninguém pediu explicitamente?” Código em <a href="../src/mm_acoes/diagnostics/stylized_facts.py"><code>diagnostics/stylized_facts.py</code></a>.</p>
+<div id="2ebde185" class="cell" data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.diagnostics.stylized_facts <span class="im">import</span> excess_kurtosis, impact_concavity_slope, impact_vs_size</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.pricing.spread_decomposition <span class="im">import</span> mid_array_at</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>quotes <span class="op">=</span> simulation.quotes</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>sample_ts <span class="op">=</span> np.arange(quotes[<span class="dv">0</span>].timestamp, quotes[<span class="op">-</span><span class="dv">1</span>].timestamp, <span class="fl">10.0</span>)</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>returns <span class="op">=</span> np.diff(np.log(mid_array_at(quotes, sample_ts)))</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>sizes, impacts <span class="op">=</span> impact_vs_size(simulation.trades)</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>slope, r2 <span class="op">=</span> impact_concavity_slope(sizes, impacts)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"kurtose excedente dos retornos: </span><span class="sc">{</span>excess_kurtosis(returns)<span class="sc">:.2f}</span><span class="ss"> (normal=0)"</span>)</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"inclinacao log-log impacto-vs-tamanho: </span><span class="sc">{</span>slope<span class="sc">:.2f}</span><span class="ss"> (&lt; 1 = concavo, 1 = linear)"</span>)</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"R2 da regressao de concavidade: </span><span class="sc">{</span>r2<span class="sc">:.2f}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>kurtose excedente dos retornos: 7.34 (normal=0)
+inclinacao log-log impacto-vs-tamanho: 0.34 (&lt; 1 = concavo, 1 = linear)
+R2 da regressao de concavidade: 0.07</code></pre>
+</div>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase1_fatos_estilizados.png" class="img-fluid figure-img"></p>
+<figcaption>Painel de fatos estilizados: (a) caudas gordas dos retornos vs.&nbsp;normal, (b) clustering de volatilidade (ACF de |retorno|), (c) memória do sinal de fluxo de ordens, (d) impacto vs.&nbsp;tamanho da ordem (lei da raiz quadrada).</figcaption>
+</figure>
+</div>
+<p>Nenhum desses quatro resultados foi escrito à mão em nenhuma fórmula do simulador — todos emergem da interação entre o book e o processo de Hawkes:</p>
+<ul>
+<li><strong>Caudas gordas</strong> (kurtose excedente ≈ 7,3, bem acima de 0 — uma normal teria exatamente 0): saltos raros do fundamental somados a rajadas de fluxo produzem retornos muito mais extremos do que uma distribuição normal com a mesma média e variância previria. É o fato estilizado documentado por Cont (2001) para praticamente qualquer ativo líquido.</li>
+<li><strong>Clustering de volatilidade</strong>: a autocorrelação de <span class="math inline">\(|{\text{retorno}}|\)</span> é positiva e decai devagar ao longo de 20 lags (janelas de 10s) — um período de retornos grandes tende a ser seguido por mais retornos grandes, não por retornos típicos. Isso emerge diretamente da auto-excitação do Hawkes aplicada às taxas de evento — nenhuma regra específica de “agrupe a volatilidade” foi escrita.</li>
+<li><strong>Memória do sinal de fluxo</strong>: a autocorrelação do sinal comprador/vendedor é fortemente positiva em lags curtos — o fato estilizado de Lillo &amp; Farmer (2004), consequência da mesma auto-excitação (MB gera mais MB) e da cross-excitação de reposição de liquidez.</li>
+<li><strong>Impacto côncavo</strong> (inclinação log-log ≈ 0,34, bem abaixo de 1): a “lei da raiz quadrada” do impacto de preço documentada por Bouchaud et al.&nbsp;e Almgren et al.&nbsp;(2005) — dobrar o tamanho de uma ordem não dobra o impacto, porque uma ordem maior anda por níveis de profundidade crescente (mais liquidez disponível a distâncias maiores do touch). O <span class="math inline">\(R^2\)</span> baixo (~0,07) reflete que a relação é genuinamente ruidosa trade-a-trade (cada ordem enfrenta uma configuração diferente do book, variação real que uma fórmula fixa nunca teria), não que a concavidade seja um artefato frágil — o sinal da inclinação é consistente.</li>
+</ul>
+</section>
+<section id="uma-prévia-do-motor-de-cotação" class="level2" data-number="1.6">
+<h2 data-number="1.6" class="anchored" data-anchor-id="uma-prévia-do-motor-de-cotação"><span class="header-section-number">1.6</span> Uma prévia do motor de cotação</h2>
+<p>Para deixar claro desde já o que os próximos capítulos estão construindo, eis o motor de Avellaneda-Stoikov cotando o dia 0 com parâmetros <strong>arbitrários</strong> (não calibrados em nada ainda — isso vem no Capítulo 5):</p>
+<div id="77f93241" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.strategy.avellaneda_stoikov <span class="im">import</span> ASParams, as_quotes</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>naive <span class="op">=</span> ASParams(sigma<span class="op">=</span><span class="fl">0.6</span>, gamma<span class="op">=</span><span class="fl">0.005</span>, k<span class="op">=</span><span class="fl">65.0</span>, A<span class="op">=</span><span class="fl">1000.0</span>, T<span class="op">=</span><span class="fl">1.0</span>)</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>day0_quotes <span class="op">=</span> [q <span class="cf">for</span> q <span class="kw">in</span> simulation.quotes <span class="cf">if</span> q.day <span class="op">==</span> <span class="dv">0</span>][:<span class="dv">5</span>]</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> q <span class="kw">in</span> day0_quotes:</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    tau <span class="op">=</span> q.timestamp <span class="op">/</span> params.seconds_per_day</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    bid, ask <span class="op">=</span> as_quotes(q.mid, q<span class="op">=</span><span class="dv">0</span>, params<span class="op">=</span>naive, t<span class="op">=</span>tau)</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"t=</span><span class="sc">{</span>q<span class="sc">.</span>timestamp<span class="sc">:7.1f}</span><span class="ss">  mid_mercado=</span><span class="sc">{</span>q<span class="sc">.</span>mid<span class="sc">:.2f}</span><span class="ss">  bid_motor=</span><span class="sc">{</span>bid<span class="sc">:.3f}</span><span class="ss">  ask_motor=</span><span class="sc">{</span>ask<span class="sc">:.3f}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>t=    0.0  mid_mercado=30.00  bid_motor=29.984  ask_motor=30.016
+t=    0.7  mid_mercado=30.01  bid_motor=29.989  ask_motor=30.021
+t=   12.8  mid_mercado=30.00  bid_motor=29.984  ask_motor=30.016
+t=   18.4  mid_mercado=30.01  bid_motor=29.989  ask_motor=30.021
+t=   30.5  mid_mercado=30.01  bid_motor=29.989  ask_motor=30.021</code></pre>
+</div>
+</div>
+<p>Com inventário zero e um chute a priori de parâmetros, o motor já cota um bid e um ask em torno do mid observado. O que falta — e é o assunto do resto do livro — é saber se <span class="math inline">\(\sigma=0{,}6\)</span>, <span class="math inline">\(k=65\)</span> e <span class="math inline">\(A=1000\)</span> são boas estimativas, ou só um palpite. Os Capítulos 2 a 4 respondem perguntas sobre o mercado que, no Capítulo 5, alimentam esse mesmo motor com números medidos em vez de assumidos.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="./index.html" class="pagination-link" aria-label="Prefácio">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Prefácio</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./fase2_lee_ready.html" class="pagination-link" aria-label="Quem iniciou o trade? Classificação de fluxo">
+        <span class="nav-page-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Quem iniciou o trade? Classificação de fluxo</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

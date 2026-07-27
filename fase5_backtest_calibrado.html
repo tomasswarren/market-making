@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.38">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>5&nbsp; O motor completo: calibração e backtest – Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/quarto-nav/headroom.min.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./fase6_conclusao.html" rel="next">
+<link href="./fase4_decomposicao_spread.html" rel="prev">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-9e3e5b9121e68b3f077afb32f2c64d95.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar floating quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./fase5_backtest_calibrado.html"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">O motor completo: calibração e backtest</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="./">Market Making de Ações: Validação Empírica de Ho-Stoll, Kyle e Avellaneda-Stoikov</a> 
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Prefácio</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase1_simulador.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">O simulador de mercado sintético</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase2_lee_ready.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Quem iniciou o trade? Classificação de fluxo</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase3_kyle_lambda.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">O quanto o fluxo move o preço: <span class="math inline">\(\lambda\)</span> de Kyle</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase4_decomposicao_spread.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">De onde vem o spread</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase5_backtest_calibrado.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">O motor completo: calibração e backtest</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./fase6_conclusao.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Síntese</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cronologia.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cronologia</span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#de-onde-vêm-a-e-k" id="toc-de-onde-vêm-a-e-k" class="nav-link active" data-scroll-target="#de-onde-vêm-a-e-k"><span class="header-section-number">5.1</span> De onde vêm <span class="math inline">\(A\)</span> e <span class="math inline">\(k\)</span></a></li>
+  <li><a href="#calibração-completa" id="toc-calibração-completa" class="nav-link" data-scroll-target="#calibração-completa"><span class="header-section-number">5.2</span> Calibração completa</a></li>
+  <li><a href="#comparação-walk-forward" id="toc-comparação-walk-forward" class="nav-link" data-scroll-target="#comparação-walk-forward"><span class="header-section-number">5.3</span> Comparação walk-forward</a></li>
+  <li><a href="#pl-bruto-não-é-a-métrica-certa-risco-ajustado-é" id="toc-pl-bruto-não-é-a-métrica-certa-risco-ajustado-é" class="nav-link" data-scroll-target="#pl-bruto-não-é-a-métrica-certa-risco-ajustado-é"><span class="header-section-number">5.4</span> P&amp;L bruto não é a métrica certa — risco ajustado é</a></li>
+  <li><a href="#conclusão" id="toc-conclusão" class="nav-link" data-scroll-target="#conclusão"><span class="header-section-number">5.5</span> Conclusão</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><span id="sec-fase5" class="quarto-section-identifier"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">O motor completo: calibração e backtest</span></span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>Os Capítulos 2 a 4 estimaram <span class="math inline">\(\sigma\)</span> (Capítulo 3) e caracterizaram o comportamento de spread e seleção adversa por regime (Capítulo 4). Este capítulo estima os dois insumos que faltam — <span class="math inline">\(A\)</span> e <span class="math inline">\(k\)</span>, a intensidade e a sensibilidade de chegada de ordens — monta o motor de Avellaneda-Stoikov completo, e testa se cotar com parâmetros medidos bate cotar com um chute plausível. Código em <a href="../src/mm_acoes/strategy/avellaneda_stoikov.py"><code>strategy/avellaneda_stoikov.py</code></a>, <a href="../src/mm_acoes/strategy/calibration.py"><code>strategy/calibration.py</code></a>, <a href="../src/mm_acoes/backtest/synthetic_backtest.py"><code>backtest/synthetic_backtest.py</code></a> e <a href="../src/mm_acoes/backtest/statistics.py"><code>backtest/statistics.py</code></a>.</p>
+<section id="de-onde-vêm-a-e-k" class="level2" data-number="5.1">
+<h2 data-number="5.1" class="anchored" data-anchor-id="de-onde-vêm-a-e-k"><span class="header-section-number">5.1</span> De onde vêm <span class="math inline">\(A\)</span> e <span class="math inline">\(k\)</span></h2>
+<p>Guéant, Lehalle &amp; Fernandez-Tapia (2013) fecham a forma do motor de Avellaneda-Stoikov assumindo que a intensidade de chegada de ordens contra uma cotação a distância <span class="math inline">\(\delta\)</span> do mid decai exponencialmente:</p>
+<p><span class="math display">\[
+\lambda(\delta) = A\, e^{-k\delta}
+\]</span></p>
+<p><span class="math inline">\(A\)</span> é a intensidade base (quantas ordens por dia chegariam bem no mid); <span class="math inline">\(k\)</span> controla quão rápido essa intensidade cai conforme o dealer se afasta — <span class="math inline">\(k\)</span> grande significa que só cotações muito próximas do mid recebem fluxo; <span class="math inline">\(k\)</span> pequeno significa que o mercado tolera cotações mais largas sem parar de negociar. Para estimar essa curva, construímos uma versão empírica: para cada trade, <span class="math inline">\(\delta = |\text{preço} - \text{mid antes}|\)</span> é a distância que o agressor efetivamente cruzou (que agora varia genuinamente entre trades, porque o livro de ofertas do Capítulo 1 tem profundidade real — uma ordem grande anda mais níveis e executa a um <span class="math inline">\(\delta\)</span> maior), agregamos em bins e ajustamos <span class="math inline">\(\ln(\text{taxa}) = \ln(A) - k\cdot\delta\)</span> por OLS.</p>
+</section>
+<section id="calibração-completa" class="level2" data-number="5.2">
+<h2 data-number="5.2" class="anchored" data-anchor-id="calibração-completa"><span class="header-section-number">5.2</span> Calibração completa</h2>
+<div id="559b034a" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.data.persistence <span class="im">import</span> load_simulation</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.strategy.avellaneda_stoikov <span class="im">import</span> ASParams</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.strategy.calibration <span class="im">import</span> calibrate_as_params</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>simulation <span class="op">=</span> load_simulation(Path(<span class="st">"../data/raw/sim_default"</span>))</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="co"># "chute" a priori, nao calibrado -- sigma = s0*vol-alvo (2%), k e A ordens</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co"># de grandeza plausiveis escolhidas sem olhar o resultado do backtest</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>naive <span class="op">=</span> ASParams(sigma<span class="op">=</span><span class="fl">30.0</span> <span class="op">*</span> <span class="fl">0.02</span>, gamma<span class="op">=</span><span class="fl">0.005</span>, k<span class="op">=</span><span class="fl">65.0</span>, A<span class="op">=</span><span class="fl">1000.0</span>, T<span class="op">=</span><span class="fl">1.0</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> calibrate_as_params(simulation, naive, gamma<span class="op">=</span>naive.gamma, window_seconds<span class="op">=</span><span class="fl">60.0</span>)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"naive:     "</span>, naive)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"calibrado: "</span>, result.calibrated)</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"fallback de k usado:"</span>, result.k_fallback_used)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>naive:      ASParams(sigma=0.6, gamma=0.005, k=65.0, A=1000.0, T=1.0)
+calibrado:  ASParams(sigma=0.6613524336745757, gamma=0.005, k=8.944154073211015, A=5551.398182483705, T=1.0)
+fallback de k usado: False</code></pre>
+</div>
+</div>
+<p><span class="math inline">\(\hat\sigma\)</span> calibrado (<span class="math inline">\(\approx 0{,}66\)</span>) fica muito perto do chute naive (<span class="math inline">\(0{,}60 = s_0 \times 2\%\)</span>) — as duas fontes de vol (a nominal do fundamental e a realizada do mid observável) convergem neste ambiente, porque qualquer ordem a mercado grande o suficiente — informada ou não — pode andar múltiplos níveis do book e mover o touch, então o mid herda volatilidade genuína do próprio mecanismo de consumo de liquidez, não só do vazamento gradual de informação.</p>
+<p><span class="math inline">\(\hat k\)</span> calibrado (<span class="math inline">\(\approx 8{,}9\)</span>) é bem menor que o naive (<span class="math inline">\(65\)</span>), implicando um spread de liquidez ótimo bem mais largo — o mercado deste ambiente tolera cotações mais afastadas do que o chute naive assumia. <span class="math inline">\(\hat A\)</span> calibrado (<span class="math inline">\(\approx 5551\)</span>) é ordens de magnitude maior que o chute naive (<span class="math inline">\(1000\)</span>) — o naive subestimou brutalmente o volume de ordens disponível para captura: cotando como se houvesse ~1000 ordens/dia disponíveis quando na verdade há dezenas de milhares, o motor naive fica “esperando” fills que raramente chegam no preço que ele cotou.</p>
+</section>
+<section id="comparação-walk-forward" class="level2" data-number="5.3">
+<h2 data-number="5.3" class="anchored" data-anchor-id="comparação-walk-forward"><span class="header-section-number">5.3</span> Comparação walk-forward</h2>
+<p>Para cada dia <span class="math inline">\(i \geq 10\)</span>: calibra usando só os dias <span class="math inline">\([0, i)\)</span> — nunca usa dado do dia testado ou futuro —, roda o backtest do dia <span class="math inline">\(i\)</span> com os parâmetros naive <strong>e</strong> calibrados, acumula o P&amp;L de cada um.</p>
+<div id="b578ba3b" class="cell" data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.backtest.calibration_comparison <span class="im">import</span> compare_naive_vs_calibrated</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> mm_acoes.backtest.statistics <span class="im">import</span> summarize</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>comparison <span class="op">=</span> compare_naive_vs_calibrated(</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    simulation, naive, gamma<span class="op">=</span>naive.gamma, min_calibration_days<span class="op">=</span><span class="dv">10</span>,</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    quote_size<span class="op">=</span><span class="fl">100.0</span>, window_seconds<span class="op">=</span><span class="fl">60.0</span>,</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>n_wins <span class="op">=</span> <span class="bu">int</span>((comparison.calibrated_pnls <span class="op">&gt;</span> comparison.naive_pnls).<span class="bu">sum</span>())</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"dias testados: </span><span class="sc">{</span><span class="bu">len</span>(comparison.days_tested)<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"P&amp;L total naive:     </span><span class="sc">{</span>comparison<span class="sc">.</span>naive_pnls<span class="sc">.</span><span class="bu">sum</span>()<span class="sc">:.2f}</span><span class="ss">"</span>)</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"P&amp;L total calibrado: </span><span class="sc">{</span>comparison<span class="sc">.</span>calibrated_pnls<span class="sc">.</span><span class="bu">sum</span>()<span class="sc">:.2f}</span><span class="ss">"</span>)</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"P&amp;L medio/dia naive:     </span><span class="sc">{</span>comparison<span class="sc">.</span>naive_pnls<span class="sc">.</span>mean()<span class="sc">:.2f}</span><span class="ss"> (desvio </span><span class="sc">{</span>comparison<span class="sc">.</span>naive_pnls<span class="sc">.</span>std()<span class="sc">:.2f}</span><span class="ss">)"</span>)</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"P&amp;L medio/dia calibrado: </span><span class="sc">{</span>comparison<span class="sc">.</span>calibrated_pnls<span class="sc">.</span>mean()<span class="sc">:.2f}</span><span class="ss"> (desvio </span><span class="sc">{</span>comparison<span class="sc">.</span>calibrated_pnls<span class="sc">.</span>std()<span class="sc">:.2f}</span><span class="ss">)"</span>)</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"dias em que o calibrado supera o naive: </span><span class="sc">{</span>n_wins<span class="sc">}</span><span class="ss">/</span><span class="sc">{</span><span class="bu">len</span>(comparison.days_tested)<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>dias testados: 20
+P&amp;L total naive:     -443779.55
+P&amp;L total calibrado: 26107.22
+P&amp;L medio/dia naive:     -22188.98 (desvio 1315.71)
+P&amp;L medio/dia calibrado: 1305.36 (desvio 768.75)
+dias em que o calibrado supera o naive: 20/20</code></pre>
+</div>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase5_pnl_naive_vs_calibrado.png" class="img-fluid figure-img"></p>
+<figcaption>P&amp;L acumulado (esquerda) e distribuição do P&amp;L diário (direita): naive vs.&nbsp;calibrado.</figcaption>
+</figure>
+</div>
+<p>Calibrar <span class="math inline">\(A\)</span> e <span class="math inline">\(k\)</span> contra dados observados não é um ajuste incremental aqui: o P&amp;L total vai de uma perda grande (<span class="math inline">\(-\text{R}\$443.780\)</span>) para um lucro modesto (<span class="math inline">\(+\text{R}\$26.107\)</span>), vencendo em 20 de 20 dias testados. A causa dominante, ligando de volta à seção anterior: o naive erra <span class="math inline">\(A\)</span> por uma ordem de magnitude, então cota como se o mercado fosse muito mais devagar do que realmente é — perde a maior parte do fluxo para quem cota mais perto do que realmente está acontecendo.</p>
+</section>
+<section id="pl-bruto-não-é-a-métrica-certa-risco-ajustado-é" class="level2" data-number="5.4">
+<h2 data-number="5.4" class="anchored" data-anchor-id="pl-bruto-não-é-a-métrica-certa-risco-ajustado-é"><span class="header-section-number">5.4</span> P&amp;L bruto não é a métrica certa — risco ajustado é</h2>
+<div id="8e10b669" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>naive_summary <span class="op">=</span> summarize(comparison.naive_pnls, annualization_factor<span class="op">=</span><span class="fl">252.0</span>)</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>calibrated_summary <span class="op">=</span> summarize(comparison.calibrated_pnls, annualization_factor<span class="op">=</span><span class="fl">252.0</span>)</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"naive:     sharpe=</span><span class="sc">{</span>naive_summary<span class="sc">.</span>sharpe<span class="sc">:.2f}</span><span class="ss">  sortino=</span><span class="sc">{</span>naive_summary<span class="sc">.</span>sortino<span class="sc">:.2f}</span><span class="ss">  "</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"max_drawdown=</span><span class="sc">{</span>naive_summary<span class="sc">.</span>max_drawdown<span class="sc">:.2f}</span><span class="ss">  calmar=</span><span class="sc">{</span>naive_summary<span class="sc">.</span>calmar<span class="sc">:.2f}</span><span class="ss">"</span>)</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"calibrado: sharpe=</span><span class="sc">{</span>calibrated_summary<span class="sc">.</span>sharpe<span class="sc">:.2f}</span><span class="ss">  sortino=</span><span class="sc">{</span>calibrated_summary<span class="sc">.</span>sortino<span class="sc">:.2f}</span><span class="ss">  "</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>      <span class="ss">f"max_drawdown=</span><span class="sc">{</span>calibrated_summary<span class="sc">.</span>max_drawdown<span class="sc">:.2f}</span><span class="ss">  calmar=</span><span class="sc">{</span>calibrated_summary<span class="sc">.</span>calmar<span class="sc">:.2f}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>naive:     sharpe=-260.94  sortino=-15.85  max_drawdown=421890.85  calmar=-13.25
+calibrado: sharpe=26.27  sortino=inf  max_drawdown=0.00  calmar=inf</code></pre>
+</div>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="figures/fase5_drawdown.png" class="img-fluid figure-img"></p>
+<figcaption>Drawdown acumulado (distância do pico anterior de P&amp;L): naive vs.&nbsp;calibrado.</figcaption>
+</figure>
+</div>
+<p>Quatro métricas, quatro perguntas diferentes sobre a mesma série de P&amp;L diário:</p>
+<ul>
+<li><strong>Sharpe</strong> (retorno médio em excesso por unidade de desvio padrão, anualizado): o naive tem Sharpe <strong>-260,9</strong> — um número extremo, mas informativo: não é só que o naive perde dinheiro, é que ele perde de forma <strong>consistente</strong> (desvio-padrão diário de R$1.316 é pequeno frente a uma perda média diária de R$22.189) — um Sharpe muito negativo com módulo grande indica uma estratégia estruturalmente quebrada, não uma sequência de azar. O calibrado tem Sharpe +26,3 — positivo e consistente, também com módulo grande pela mesma razão (baixa dispersão relativa ao retorno médio positivo).</li>
+<li><strong>Sortino</strong> (como o Sharpe, mas o denominador só penaliza dias abaixo do alvo, não volatilidade positiva): o naive tem -15,85 — más notícias na mesma direção do Sharpe. O calibrado retorna <strong>infinito</strong> — não é um erro de cálculo: nos 20 dias testados, o P&amp;L calibrado nunca ficou abaixo do alvo (zero) em nenhum dia individual pior o suficiente para produzir um desvio <em>downside</em> mensurável, então o denominador da fórmula vai a zero. Isso não significa “risco zero para sempre” — significa “nesta amostra particular de 20 dias, não observamos nenhum dia ruim o bastante”. É um artefato conhecido de métricas baseadas em downside deviation com amostras pequenas ou sortudas, não uma propriedade garantida da estratégia daqui para frente.</li>
+<li><strong>Max drawdown</strong> (maior queda pico-a-vale do P&amp;L acumulado, em reais): o naive teve um drawdown de R$421.891 — quase o tamanho da perda total, porque a curva de P&amp;L do naive é quase monotonicamente decrescente (ver figura). O calibrado teve drawdown de <strong>R$0,00</strong>: o P&amp;L acumulado do motor calibrado nunca caiu abaixo de um pico anterior nos 20 dias testados — a curva de P&amp;L é monotonicamente não decrescente nesta amostra.</li>
+<li><strong>Calmar</strong> (retorno anualizado dividido pelo maior drawdown): herda o mesmo problema de infinito do Sortino quando o drawdown é zero — o calibrado retorna infinito pela mesma razão.</li>
+</ul>
+<p>A leitura honesta: os infinitos não são um bug nem uma alegação de que o motor calibrado é “livre de risco” — são o resultado matemático correto de uma amostra de 20 dias em que ele nunca teve um dia consecutivo ruim o suficiente para gerar downside ou drawdown mensurável. Com uma amostra maior (mais dias testados), é esperado que esses valores deixem de ser infinitos — a mensagem real destas métricas é qualitativa: o motor calibrado não só ganhou mais, ganhou de forma muito mais estável (Sharpe positivo e razoavelmente grande, drawdown mínimo) que o naive (Sharpe fortemente negativo, drawdown quase do tamanho da perda total).</p>
+</section>
+<section id="conclusão" class="level2" data-number="5.5">
+<h2 data-number="5.5" class="anchored" data-anchor-id="conclusão"><span class="header-section-number">5.5</span> Conclusão</h2>
+<p>Calibrar <span class="math inline">\(A\)</span> e <span class="math inline">\(k\)</span> contra dados observados — junto com o <span class="math inline">\(\sigma\)</span> do Capítulo 3 — não é um refinamento incremental neste ambiente: é a diferença entre uma estratégia estruturalmente deficitária e uma modestamente lucrativa e estável, e a causa principal é a ordem de magnitude errada de <span class="math inline">\(A\)</span> no chute naive. As métricas de risco confirmam que essa melhora não é só P&amp;L médio maior — é uma mudança qualitativa na consistência da estratégia. <span class="math inline">\(\gamma\)</span> continua um parâmetro assumido, não calibrado (Capítulo 4) — o próximo passo natural, fora do escopo deste livro, seria testar a sensibilidade do resultado a diferentes valores de <span class="math inline">\(\gamma\)</span> nesse mesmo ambiente.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="./fase4_decomposicao_spread.html" class="pagination-link" aria-label="De onde vem o spread">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">De onde vem o spread</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./fase6_conclusao.html" class="pagination-link" aria-label="Síntese">
+        <span class="nav-page-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Síntese</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
